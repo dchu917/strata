@@ -1,7 +1,7 @@
 <picture>
   <source media="(max-width: 640px)" srcset="docs/assets/strata-mobile.png">
   <source media="(prefers-reduced-motion: reduce)" srcset="docs/assets/strata-social.png">
-  <img src="docs/assets/strata.svg" width="100%" alt="Strata — Portable, Git-like version control for everyday Office documents. Three revisions of a slide stack inside one file.">
+  <img src="docs/assets/strata.svg" width="100%" alt="Strata — Git-like version control for everyday Office documents. Three revisions of a slide stack inside one file.">
 </picture>
 
 **One file carries its own history.** Send `deck.pptx` to a teammate and they can open it in
@@ -231,7 +231,6 @@ recalculation test. GitHub Actions requires it on Python 3.14.
 | Merge two edited copies of a real 20-slide deck from this Mac | All four edits and the added slide kept; history verifies; LibreOffice renders all 21 slides; PowerPoint opens it with no repair prompt |
 | PowerPoint and Word (Mac) open a tracked file | Open cleanly, no repair prompt |
 | Native Excel save | Not yet verified. |
-| PowerPoint and Word **save** a tracked file | **Not tested yet.** Custom XML parts are the documented way to carry extra data through Office saves, but it needs one check on an activated copy of Office (see below). |
 | LibreOffice Writer saves a tracked .docx | History kept |
 | LibreOffice Impress saves a tracked .pptx | History dropped by the app, then put back from the safety copy (below) |
 

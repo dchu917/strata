@@ -1,5 +1,5 @@
 <svg xmlns="http://www.w3.org/2000/svg" xmlns:xlink="http://www.w3.org/1999/xlink" width="1280" height="560" viewBox="0 0 1280 560" role="img" aria-labelledby="title desc">
-  <title id="title">Strata — Portable, Git-like version control for everyday Office documents.</title>
+  <title id="title">Strata — Git-like version control for everyday Office documents.</title>
   <desc id="desc">Three revisions of a slide are stacked inside one file. Strata supports .docx, .pptx and .xlsx.</desc>
   <style>
     text { font-family: "Helvetica Neue", Helvetica, Arial, sans-serif; fill: #142040 }
@@ -64,9 +64,9 @@
       <path fill="#ff662f" d="M0 26 54 0 108 26 54 53Z"/>
     </g>
     <text x="127" y="234" font-size="132" font-weight="700" letter-spacing="-5">Strata</text>
-    <g font-size="36" letter-spacing="-.8">
-      <text y="304">Portable, Git-like version control</text>
-      <text y="350">for everyday Office documents.</text>
+    <g font-size="38" letter-spacing="-.8">
+      <text y="304">Git-like version control for</text>
+      <text y="350">everyday Office documents.</text>
     </g>
     <g transform="translate(2 410)" class="mono">
       <g fill="none" stroke-width="3.2" stroke-linejoin="round" stroke-linecap="round">
