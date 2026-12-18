@@ -59,6 +59,8 @@ and `theirs`, and ask which to keep. Then run again with `--keep mine`, `--keep 
   a clean copy and send that: `strata strip FILE -o FILE-to-send.pptx`. But to merge later,
   the other person needs the tracked file itself.
 - Do not run `strip --in-place` or `prune` unless the user asks: both delete history for good.
-- Large histories: `strata compact FILE -o compact.pptx`, then `strata verify compact.pptx`,
-  keeps every version but stores them as byte deltas (history format 2; older Strata
-  readers cannot open format 2). Normal writes already use deltas when they save space.
+- Word and PowerPoint writes automatically use byte deltas when they save space.
+  To compact an existing history, keep the source extension and choose a fresh output path.
+  Use `strata compact report.docx -o compact.docx` for Word or
+  `strata compact deck.pptx -o compact.pptx` for PowerPoint. Run `strata verify` on the
+  output. All versions remain recoverable with a format 2 reader.
