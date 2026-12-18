@@ -2,10 +2,11 @@
 from .document import Document, Session, default_author, session
 from .opc import LockedError, StrataError
 from .watch import Watcher
+from .workspace import Workspace
 
 __version__ = "0.1.0"
 __all__ = ["Document", "Session", "session", "Watcher", "StrataError", "LockedError", "default_author", "open",
-           "merge"]
+           "merge", "Workspace"]
 
 
 def open(path) -> Document:  # noqa: A001 - mirrors the builtin on purpose

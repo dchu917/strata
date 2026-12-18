@@ -7,7 +7,7 @@ from datetime import datetime, timezone
 from typing import Optional
 from xml.etree import ElementTree as ET
 
-from . import cache, opc, semantic
+from . import cache, locks, opc, semantic
 from .opc import StrataError
 from .store import History, tree_differs
 
@@ -255,6 +255,7 @@ class Document:
 
     def save(self, force: bool = False) -> None:
         """Write the document and its history back to the file."""
+        locks.require_working_copy(self.path)
         pack = self.history.to_pack()
         opc.write_package(self.path, opc.embed(self.clean, pack, len(self.history.chain())), force=force)
         cache.write_backup(self.path, pack)
@@ -262,6 +263,7 @@ class Document:
 
     def export(self, rev: Optional[str], out, with_history: bool = False) -> None:
         """Write one version to another file, by default without any history."""
+        locks.require_working_copy(out)
         parts = self.clean if rev is None else self.history.materialize(self.history.resolve(rev))
         if with_history:
             parts = opc.embed(parts, self.history.to_pack(), len(self.history.chain()))
@@ -290,6 +292,15 @@ class Session:
         self._before: Optional[History] = None
 
     def __enter__(self) -> "Session":
+        self._lock = locks.editing(self.path)
+        self._lock.__enter__()
+        try:
+            return self._start()
+        except BaseException:
+            self._lock.__exit__(None, None, None)
+            raise
+
+    def _start(self):
         if not self.force and opc.lock_file(self.path):
             raise opc.LockedError(f"{os.path.basename(self.path)} is open in another app; close it first.")
         if os.path.exists(self.path):
@@ -301,6 +312,12 @@ class Session:
         return self
 
     def __exit__(self, exc_type, exc, tb) -> bool:
+        try:
+            return self._finish(exc_type)
+        finally:
+            self._lock.__exit__(exc_type, exc, tb)
+
+    def _finish(self, exc_type) -> bool:
         if not os.path.exists(self.path):
             return False
         doc = Document(self.path)

@@ -61,6 +61,12 @@ A commit:
 - `auto` is true when the message was generated from the diff.
 - `kind` is one of `init`, `commit`, `session`, `external`, `autosave`, `restore`, `merge`.
 - A `merge` commit also has `merged`: the id of the other copy's newest commit (section 8).
+- A reviewed merge may include an `approval` object. It records the request ID,
+  requester, reviewer, decision, timestamps and comments. Its `pin` names the
+  base and draft commits, their pre-publication file SHA-256 digests and the
+  participating branches. These are unsigned labels and records. Readers can
+  ignore this field. Working copies and pending decisions live in a separate
+  [local workspace](docs/workspaces.md).
 - A commit whose parent is present stores `delta` instead of `tree`:
   `{"set": {path: object id}, "del": [path]}`, applied to the parent's tree.
 - The oldest commit kept after a prune has `parent: null`, a full `tree`, and `pruned: <count dropped>`.

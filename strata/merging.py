@@ -741,6 +741,14 @@ def _diff3(b: list, o: list, t: list) -> list:
             out += [("o", k) for k in range(po, oi)]
         elif oc == bc:
             out += [("t", k) for k in range(pt, ti)]
+        elif (len(bc) == len(oc) == len(tc) and
+              all(mo[pb + k] in (None, po + k) and mt[pb + k] in (None, pt + k)
+                  and (mine == base or theirs == base or mine == theirs)
+                  for k, (base, mine, theirs) in enumerate(zip(bc, oc, tc)))):
+            # Adjacent edits have no unchanged paragraph between them to serve
+            # as an anchor. Combine only aligned, unambiguous replacements.
+            out += [("t", pt + k) if mine == base else ("o", po + k)
+                    for k, (base, mine) in enumerate(zip(bc, oc))]
         else:
             out.append(("c", (po, oi), (pt, ti), (pb, i)))
         if i < len(b):

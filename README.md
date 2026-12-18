@@ -47,38 +47,80 @@ back as **v3**. The July draft stays available as **v2**.
 
 ## Multi-agent editing
 
-**Three agents can work in parallel and return one PowerPoint deck for review.**
-Give each agent a copy of the same tracked `launch.pptx`. Codex writes the overview,
-Claude updates the demo, and Gemini revises the timeline. Each agent records its
-edit with [`strata run`](#wrap-an-edit) and its own `--author` label.
+**Agents work on named branches. Only an approved draft reaches main.** The
+original Office file is main. Each agent edits a separate file, and Strata
+combines submitted work into a draft for review. The workflow works with
+PowerPoint, Word and Excel in a shared local folder.
 
-![Three copies of v1. The overview becomes v2, the demo merges into v3, and the timeline merges into v4.](docs/assets/parallel-edits.svg)
+![Three agents submit the overview, demo and timeline to a shared draft. A reviewer approves it before main advances from v1 to v2.](docs/assets/parallel-edits.svg)
 
-One person or coordinating agent collects the copies and runs the merges in order.
-Each merge updates only `launch.pptx`. Stop on a conflict and [review the choices](#working-with-other-people)
-before continuing. Everyone needs the merged file to see the combined changes.
-
-```bash
-strata merge launch.pptx codex.pptx --author agent:coordinator &&
-strata merge launch.pptx claude.pptx --author agent:coordinator &&
-strata merge launch.pptx gemini.pptx --author agent:coordinator
-
-strata verify launch.pptx
-strata log launch.pptx
-strata diff launch.pptx v1 HEAD
-```
-
-The log preserves each contributor's original commit. Use its ID to inspect an
-individual draft with `strata show launch.pptx ID`. To revisit the starting point,
-`strata restore launch.pptx v1` adds a new version and keeps the merged deck in history.
-
-**Try it locally.** From a clone, run this [self-contained demo](examples/parallel_edits.py).
-It simulates the three agents with local scripts, runs real merges and leaves the
-four files in a fresh `strata-demo-*` folder. No model accounts or API keys needed.
+**Try the [launch deck demo](examples/parallel_edits.py)** from a clone. It simulates
+three agents and a reviewer, runs real edits and merges, and checks that main
+stays byte-for-byte unchanged until approval. No model accounts or API keys needed.
 
 ```bash
 uv run --isolated --no-project --with . --with python-pptx examples/parallel_edits.py
 ```
+
+### Start a workspace
+
+Start with a closed, tracked file. Run `strata commit launch.pptx -m "Launch outline"`
+first if it has no history. The coordinator creates branches and can leave the
+sync process running in a separate terminal.
+
+```bash
+strata branch launch.pptx agent1 agent2 agent3
+strata sync launch.pptx --watch
+```
+
+### Edit and submit
+
+Give each agent the path printed for its own branch. For example, agent1 updates
+the overview slide with its usual editor, then submits only when finished.
+Replace `edit.py` with your editing script.
+
+```bash
+file=launch.pptx.strata/agent1.pptx
+strata run "$file" --author agent:agent1 -m "Update overview" -- python edit.py "$file"
+strata verify "$file"
+strata submit launch.pptx agent1
+```
+
+Submission triggers sync immediately. The watcher retries queued submissions when
+editors release their locks. Clean branches catch up automatically. Branches with
+private work keep their edits until they submit. You can also run `strata sync launch.pptx`
+once. Sync never publishes to main.
+
+### Review and approve
+
+Once every branch has submitted, request a review. The reviewer can read the diff
+and inspect `launch.pptx.strata/draft.pptx`. Close it before deciding.
+
+```bash
+strata review launch.pptx request --author agent:lead --reviewer user:alex
+strata review launch.pptx
+```
+
+The assigned reviewer replaces `ID` with the printed request ID and chooses **one** action.
+
+```bash
+strata review launch.pptx changes --request ID --author user:alex -m "Clarify the launch date"
+```
+
+Or, to approve and publish the reviewed draft as one new version of `launch.pptx`, use the following command.
+
+```bash
+strata review launch.pptx approve --request ID --author user:alex -m "Ready to share"
+```
+
+New edits require a fresh submission and review. The approved file carries the
+decision and individual agent commits. Use `strata log launch.pptx --json` to inspect
+them. [Workspace details](docs/workspaces.md) cover conflicts, locks and recovery.
+
+> [!NOTE]
+> Use this with trusted collaborators. Reviewer names are self-reported labels.
+> Strata checks the assigned name and exact revision, but anyone with write access
+> to the folder can change files directly. There is no hosted sync service.
 
 ## Working with other people
 
@@ -189,6 +231,10 @@ after export. Use `strata strip deck.pptx -o share.pptx` for an external copy wi
 | Command | What it does |
 |---|---|
 | `strata skill [--install codex\|claude] [--project]` | Read the agent instructions or install the skill |
+| `strata branch FILE [NAME ...]` | Create named branches or list their paths |
+| `strata submit FILE NAME` | Mark the current branch revision done and sync |
+| `strata sync FILE [--watch]` | Integrate submissions and update clean branches |
+| `strata review FILE [request\|changes\|approve]` | Inspect, request changes or approve and publish |
 | `strata status FILE` | Tracked or not, latest version, unrecorded changes |
 | `strata log FILE` | Versions, newest first |
 | `strata diff FILE [A] [B]` | What changed. Default: latest version vs the file now |
@@ -306,6 +352,7 @@ recalculation test. GitHub Actions requires it on Python 3.14.
 | Check | Result |
 |---|---|
 | Automated tests for PPTX, DOCX and XLSX, including compaction, restore, pruning and damaged patches | Pass |
+| Parallel agent submissions, conflict handling, stale review rejection and approved publication | Pass |
 | Copies of 5 real decks from this Mac, up to 9.4 MB and 743 parts | Removing the history gives back the original bytes; history verifies |
 | python-pptx and python-docx edit a tracked file | History kept |
 | Merge tests: different slides, same slide different shapes, conflicts with each `--keep`, slides added both sides, deletes, pictures, Word paragraphs, fast-forward and merging back | Pass |
@@ -354,6 +401,7 @@ change, and FAIL when the app dropped the history.
 | `strata/excel.py`, `strata/excel_merge.py` | Excel cell comparisons and three-way merges |
 | `strata/merging.py` | Three-way merge of two copies: by slide and shape, or by paragraph |
 | `strata/document.py` | `Document` and `Session`, the main API |
+| `strata/workspace.py`, `strata/locks.py` | Branches, synchronization, review and publication |
 | `strata/watch.py` | The save watcher |
 | `strata/cache.py` | The per-machine safety copy of each history |
 | `strata/cli.py` | The `strata` command |

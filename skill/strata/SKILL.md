@@ -45,15 +45,24 @@ strata status "$file" --json
 Require `ok: true`, `tracked: true`, `history_missing_from_file: false` and
 `unrecorded_changes: false`. If tracking fails, preserve the work and tell the user.
 
-## Parallel edits
+## Branches and review
 
-When coordinating several contributors, start everyone from separate copies of
-one tracked version. Assign distinct slides, paragraphs or cells. Each contributor
-wraps edits to their own copy with their own author label. One coordinator merges
-the returned copies into the original one at a time. Stop on conflicts, verify the
-result and compare it with the shared starting commit. Use commit IDs to identify
-branch drafts because different copies can have the same version number. Copies
-do not sync automatically.
+When several agents share a local folder, the coordinator runs
+`strata branch "$main" agent1 agent2 agent3 --json` on a tracked file and gives
+each agent its branch path. List existing paths with `strata branch "$main" --json`.
+Keep `strata sync "$main" --watch --json` running for automatic retries if needed.
+
+Edit only your named branch using the normal workflow above. After your checks
+pass and your task is complete, run `strata submit "$main" agent1 --json` with
+your branch name. Private edits stay local until submitted. Check for queued
+submissions or conflicts. Get the user's resolution before using
+`strata sync "$main" --resolve agent1=theirs` (mine means draft, theirs means branch).
+
+Inspect `strata review "$main" --json` and the draft. When all branches are done,
+request review with `strata review "$main" request --author agent:lead --reviewer user:NAME --json`.
+Give the assigned human the request ID and diff. Approval publishes to main.
+Never impersonate a reviewer or treat submitting work as permission to approve it.
+Address requested changes on your branch and resubmit for fresh review.
 
 ## Inspect, restore or merge
 

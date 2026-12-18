@@ -9,11 +9,12 @@ import sys
 from datetime import datetime, timezone
 from pathlib import Path
 
-from . import cache, opc, semantic
+from . import cache, locks, opc, semantic
 from .document import Document, Session, public
 from .opc import StrataError
 from .store import History
 from .watch import Watcher
+from .workspace import Workspace
 
 
 def _when(iso: str) -> str:
@@ -306,6 +307,68 @@ def cmd_watch(args) -> int:
     return 0
 
 
+def cmd_branch(args):
+    data = Workspace(args.file).branch(args.names)
+    _emit(args, data, "\n".join([f"draft: {data['draft']}", *[f"{n}: {p}" for n, p in data["branches"].items()]]))
+    return 0
+
+
+def cmd_sync(args):
+    workspace = Workspace(args.file)
+
+    def emit(result):
+        if args.json:
+            print(json.dumps(result), flush=True)
+        elif result["result"] == "conflicts":
+            print(f"Conflict with {result['branch']}. No files merged.", flush=True)
+            print("\n".join(_conflict_lines(result["conflicts"])), flush=True)
+        elif result["result"] == "synced":
+            print(f"Draft: {result['draft']} ({result['head'][:10]})\n"
+                  f"Submitted: {', '.join(result['submitted']) or 'none'}\n"
+                  f"Working: {', '.join(result['working']) or 'none'}", flush=True)
+        else:
+            print(f"{result['result']}: {result['reason']}", flush=True)
+
+    if args.cmd == "submit":
+        result = workspace.submit(args.name)
+    elif args.watch:
+        if args.resolve:
+            raise StrataError("resolve a specific conflict in a single sync, without --watch")
+        workspace.branch([])  # Fail fast on missing configuration.
+        try:
+            workspace.watch(args.interval, emit)
+        except KeyboardInterrupt:
+            pass
+        return 0
+    else:
+        resolutions = {}
+        for entry in args.resolve:
+            name, sep, choice = entry.partition("=")
+            if not sep or name in resolutions:
+                raise StrataError("use --resolve NAME=mine|theirs|both once per conflicting branch")
+            resolutions[name] = choice
+        result = workspace.sync(resolutions)
+    emit(result)
+    return 3 if result["result"] == "conflicts" else 0
+
+
+def cmd_review(args):
+    data = Workspace(args.file).review(args.action, author=args.author, reviewer=args.reviewer,
+                                       request=args.request, message=args.message)
+    lines = [f"Review: {data['status']}", f"Draft: {data['draft']}"]
+    if args.action == "status":
+        if data["working"]:
+            lines.append("Awaiting submission or sync: " + ", ".join(data["working"]))
+        for event in data["reviews"]:
+            lines.append(f"{event['id']}  {event['requester']} → {event['reviewer']}  {event['status']}  "
+                         f"{event['message']} {event.get('comment', '')}")
+        lines.append(semantic.render(data["diff"]) if data["diff"] else "Sync the latest main before reviewing.")
+    else:
+        lines.append(f"Request: {data['request']}  Reviewer: {data['reviewer']}")
+    _emit(args, data, "\n".join(lines))
+    return 0
+
+
 def build_parser() -> argparse.ArgumentParser:
     p = argparse.ArgumentParser(prog="strata", description="Version history inside .pptx, .docx and .xlsx files.")
     sub = p.add_subparsers(dest="cmd", required=True)
@@ -321,6 +384,21 @@ def build_parser() -> argparse.ArgumentParser:
             sp.add_argument("--force", action="store_true", help="write even if the file looks open in another app")
         return sp
 
+    sp = add("branch", cmd_branch, "Create named working branches or list paths.")
+    sp.add_argument("names", nargs="*")
+    sp = add("submit", cmd_sync, "Mark one branch done and sync the draft.")
+    sp.add_argument("name")
+    sp = add("sync", cmd_sync, "Integrate submitted work and refresh clean branches. Never publish main.")
+    sp.add_argument("--watch", action="store_true", help="keep syncing until interrupted")
+    sp.add_argument("--interval", type=float, default=2.0)
+    sp.add_argument("--resolve", metavar="NAME=CHOICE", action="append", default=[],
+                    help="choose mine, theirs or both for this branch (repeatable)")
+    sp = add("review", cmd_review, "Inspect the draft, request review, ask for changes or approve and publish.")
+    sp.add_argument("action", nargs="?", choices=["status", "request", "changes", "approve"], default="status")
+    sp.add_argument("--author", help="identity of the requester or reviewer")
+    sp.add_argument("--reviewer", help="assigned user:NAME for a new request")
+    sp.add_argument("--request", help="exact request ID to approve or return")
+    sp.add_argument("-m", "--message", help="review note")
     sp = add("skill", cmd_skill, "Print the agent instructions or install them for a local agent.", file=False)
     sp.add_argument("--install", choices=["codex", "claude"], help="install the skill for this user")
     sp.add_argument("--project", action="store_true", help="install in the current directory instead")
@@ -372,6 +450,10 @@ QUICK = """strata: version history inside .pptx, .docx and .xlsx files
   strata restore FILE v3        bring back an old version, as a new version
   strata commit FILE -m "..."   record the file now, with a message
   strata merge FILE OTHER       bring in the changes from another copy
+  strata branch FILE NAME...    create named working copies
+  strata submit FILE NAME       mark a branch done and sync the draft
+  strata sync FILE --watch      keep submitted work in sync
+  strata review FILE            inspect the review and diff before publication
 
 Agents: run strata skill for instructions or strata skill --install codex|claude.
 Add --json before -- for machine-readable output:
@@ -392,6 +474,10 @@ def main(argv=None) -> int:
     args = build_parser().parse_args(argv)
     args.command = command
     try:
+        if args.fn in (cmd_commit, cmd_capture, cmd_restore, cmd_undo, cmd_merge, cmd_prune, cmd_compact,
+                       cmd_strip, cmd_export):
+            with locks.editing(getattr(args, "output", None) or args.file):
+                return args.fn(args)
         return args.fn(args)
     except (StrataError, OSError) as e:
         if getattr(args, "json", False):

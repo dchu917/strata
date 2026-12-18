@@ -13,7 +13,7 @@ import time
 from datetime import datetime, timezone
 from typing import Callable, Iterable, Optional
 
-from . import cache, opc
+from . import cache, locks, opc
 from .document import Document
 from .opc import StrataError
 
@@ -42,7 +42,7 @@ class Watcher:
             for folder, dirs, names in os.walk(p):
                 if not self.recursive:
                     dirs.clear()
-                dirs[:] = [d for d in dirs if not d.startswith(".")]
+                dirs[:] = [d for d in dirs if not d.startswith(".") and not d.endswith(".strata")]
                 found += [os.path.join(folder, n) for n in names
                           if n.lower().endswith(EXTENSIONS) and not n.startswith(("~$", "."))]
         return sorted(set(found))
@@ -89,6 +89,8 @@ class Watcher:
         """Look at every watched file once. Returns how many versions were recorded."""
         recorded = 0
         for path in self.files():
+            if locks.protected(path):
+                continue
             try:
                 st = os.stat(path)
             except OSError:
@@ -98,7 +100,8 @@ class Watcher:
             try:
                 if self._seen.get(path) == stamp:
                     if not locked and self._pending(path):
-                        recorded += self._flush(path)
+                        with locks.editing(path, wait=False):
+                            recorded += self._flush(path)
                     else:
                         continue
                 elif self._settling.get(path) != stamp:
@@ -107,7 +110,8 @@ class Watcher:
                 elif locked:
                     self._stash(path)
                 else:
-                    recorded += self._flush(path)
+                    with locks.editing(path, wait=False):
+                        recorded += self._flush(path)
             except StrataError as e:
                 self.log(f"{os.path.basename(path)}: skipped ({e})")
             st = os.stat(path)

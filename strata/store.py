@@ -235,7 +235,8 @@ class History:
     # ----------------------------------------------------------------- commits
 
     def record(self, parts: dict[str, bytes], *, author: str, message: str, time: Optional[str] = None,
-               auto: bool = False, kind: str = "commit", force: bool = False) -> Optional[dict]:
+               auto: bool = False, kind: str = "commit", force: bool = False,
+               approval: Optional[dict] = None) -> Optional[dict]:
         tree, new = self.snapshot_tree(parts)
         parent = self.commits.get(self.head or "")
         if parent and not force and not tree_differs(parent["tree"], tree):
@@ -243,9 +244,14 @@ class History:
         self._new.update(new)
         seq = parent["seq"] + 1 if parent else 1
         time = time or now_iso()
-        cid = sha256(json.dumps([self.head, sorted(tree.items()), author, time, seq]).encode())
+        identity = [self.head, sorted(tree.items()), author, time, seq]
+        if approval:
+            identity.append(approval["id"])
+        cid = sha256(json.dumps(identity).encode())
         commit = {"id": cid, "seq": seq, "parent": self.head, "tree": tree, "author": author,
                   "message": message, "time": time, "auto": auto, "kind": kind}
+        if approval:
+            commit["approval"] = approval
         self.commits[cid] = commit
         self.head = cid
         return commit
@@ -309,13 +315,8 @@ class History:
         if not commit.get("merged"):
             return []
         mainline = set(self.ancestors(commit.get("parent")))
-        out, cid = [], commit["merged"]
-        while cid and cid in self.commits and cid not in mainline:
-            if len(out) >= len(self.commits):
-                raise StrataError("cycle in merged history")
-            out.append(self.commits[cid])
-            cid = self.commits[cid].get("parent")
-        return out
+        # An approved draft can contain several nested merges.
+        return [self.commits[cid] for cid in self.ancestors(commit["merged"]) if cid not in mainline]
 
     def resolve(self, rev: str) -> dict:
         chain = self.chain()

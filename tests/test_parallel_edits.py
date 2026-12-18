@@ -25,25 +25,19 @@ def test_parallel_edits_demo(tmp_path, monkeypatch):
              "Preview in June, launch in July"]
     assert [slide.placeholders[1].text for slide in Presentation(path).slides] == edits
     log = doc.log()
-    assert [c["version"] for c in log] == ["v4", "v3", "v2", "v1"]
-    assert [c["author"] for c in log] == [
-        "agent:coordinator", "agent:coordinator", "agent:codex", "user:alex"]
-
-    contributions = [log[2], log[1]["merged_versions"][0], log[0]["merged_versions"][0]]
-    for idx, entry in enumerate(contributions):
-        agent = ("codex", "claude", "gemini")[idx]
-        copy = strata.open(folder / f"{agent}.pptx")
-        assert len(copy.log()) == 2
-        assert entry["author"] == f"agent:{agent}"
-        assert entry["id"] == copy.head["id"]
-        assert doc.text(entry["id"]) == copy.text()
-        assert [text in copy.text() for text in edits] == [i == idx for i in range(3)]
+    assert [c["version"] for c in log] == ["v2", "v1"]
+    assert log[0]["approval"]["reviewer"] == "user:alex"
+    assert log[0]["approval"]["status"] == "approved"
+    contributions = {c["author"]: c for c in log[0]["merged_versions"]}
+    for idx, name in enumerate(("agent1", "agent2", "agent3")):
+        entry = contributions["agent:" + name]
+        snapshot = doc.text(entry["id"])
+        assert [text in snapshot for text in edits] == [i == idx for i in range(3)]
+        assert strata.open(folder / "launch.pptx.strata" / f"{name}.pptx").text() == doc.text()
 
     doc.undo(author="user:alex")
-    assert doc.text() == doc.text("v3") and edits[-1] not in doc.text()
-    doc.restore("v1", author="user:alex")
+    assert doc.text() == doc.text("v1")
     doc.save()
     restored = strata.open(path)
-    assert restored.text() == restored.text("v1")
-    assert all(text in restored.text("v4") for text in edits)
+    assert all(text in restored.text("v2") for text in edits)
     assert restored.verify() == []

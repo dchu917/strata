@@ -1,7 +1,6 @@
 """Simulate three agents editing separate copies of a shared PowerPoint deck."""
 from concurrent.futures import ThreadPoolExecutor
 from pathlib import Path
-import shutil
 import tempfile
 
 from pptx import Presentation
@@ -10,9 +9,9 @@ import strata
 
 
 TASKS = (
-    ("codex", "Overview", "Introducing offline mode"),
-    ("claude", "Demo", "Disconnect, edit a note, then reconnect"),
-    ("gemini", "Timeline", "Preview in June, launch in July"),
+    ("agent1", "Overview", "Introducing offline mode"),
+    ("agent2", "Demo", "Disconnect, edit a note, then reconnect"),
+    ("agent3", "Timeline", "Preview in June, launch in July"),
 )
 
 
@@ -36,20 +35,28 @@ def main():
             slide.placeholders[1].text = "Draft"
         deck.save(path)
 
-    # All copies start at the same commit. Only the coordinator writes to launch.pptx.
-    copies = [folder / f"{agent}.pptx" for agent, _, _ in TASKS]
-    for copy in copies:
-        shutil.copyfile(path, copy)
+    workspace = strata.Workspace(path)
+    workspace.branch([name for name, _, _ in TASKS])
+    original = path.read_bytes()
     with ThreadPoolExecutor(max_workers=len(TASKS)) as pool:
-        jobs = [pool.submit(edit, copies[i], i, *task) for i, task in enumerate(TASKS)]
+        jobs = [pool.submit(edit, workspace.path(task[0]), i, *task) for i, task in enumerate(TASKS)]
         for job in jobs:
             job.result()
 
-    for copy in copies:
-        result = strata.merge(path, copy, author="agent:coordinator")
-        if result["result"] == "conflicts":
-            raise SystemExit(f"Stopped at {copy.name}: {result['conflicts']}")
-        print(f"{copy.name} → {result['commit']['version']} ({result['result']})")
+    for name, _, _ in TASKS:
+        result = workspace.submit(name)
+        if result["result"] != "synced":
+            raise SystemExit(f"Stopped at {name}: {result}")
+        print(f"{name} submitted → draft {result['head'][:10]}")
+
+    # Simulated reviewer for this disposable example only.
+    review = workspace.review("request", author="agent:coordinator", reviewer="user:alex")
+    if path.read_bytes() != original:
+        raise SystemExit("Main changed before approval")
+    print("Main still at v1. Review pending:", review["request"])
+    workspace.review("approve", request=review["request"], author="user:alex",
+                     message="Reviewed all three slides in the demo")
+    print("Simulated approval → main v2")
 
     merged = strata.open(path)
     if not merged.tracked or merged.is_dirty() or merged.verify():
