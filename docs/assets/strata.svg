@@ -1,0 +1,121 @@
+<svg xmlns="http://www.w3.org/2000/svg" xmlns:xlink="http://www.w3.org/1999/xlink" width="1280" height="560" viewBox="0 0 1280 560" role="img" aria-labelledby="title desc">
+  <title id="title">Strata — Portable, Git-like version control for everyday Office documents.</title>
+  <desc id="desc">Three revisions of a slide are stacked inside one file. Strata supports .docx, .pptx and .xlsx.</desc>
+  <style>
+    text { font-family: "Helvetica Neue", Helvetica, Arial, sans-serif; fill: #142040 }
+    .mono text { font-family: "SFMono-Regular", Menlo, Consolas, "Liberation Mono", monospace; font-size: 27px; font-weight: 600 }
+    @media (prefers-reduced-motion: no-preference) {
+      #newest { animation: lift 1.4s cubic-bezier(.18,.8,.22,1) }
+      #middle { animation: lift-half 1.4s cubic-bezier(.18,.8,.22,1) }
+      #versions { animation: reveal 1.5s ease-out }
+    }
+    @keyframes lift { from { transform: translateY(180px) } }
+    @keyframes lift-half { from { transform: translateY(90px) } }
+    @keyframes reveal { 0%, 45% { opacity: 0 } 100% { opacity: 1 } }
+  </style>
+  <defs>
+    <pattern id="dots" width="22" height="22" patternUnits="userSpaceOnUse">
+      <circle cx="2" cy="2" r="1.4" fill="#6577aa" opacity=".45"/>
+    </pattern>
+    <linearGradient id="fade">
+      <stop offset=".28" stop-color="#faf9f4"/>
+      <stop offset=".64" stop-color="#faf9f4" stop-opacity="0"/>
+    </linearGradient>
+    <linearGradient id="ink" x2=".4" y2="1">
+      <stop stop-color="#162580"/>
+      <stop offset="1" stop-color="#304fee"/>
+    </linearGradient>
+    <linearGradient id="paper" x2=".35" y2="1">
+      <stop stop-color="#7c91fb"/>
+      <stop offset="1" stop-color="#d4deff"/>
+    </linearGradient>
+    <path id="cross" d="M-9 0H9 M0-9V9" stroke="#8692ae" stroke-width="2"/>
+    <rect id="sheet" width="350" height="204" rx="13"/>
+    <g id="edge" stroke="#132563" stroke-width="3" stroke-linejoin="round">
+      <use xlink:href="#sheet" y="0" transform="translate(8 11)" fill="#132563"/>
+      <use xlink:href="#sheet" transform="translate(5 7)" fill="#6179ef"/>
+      <use xlink:href="#sheet"/>
+    </g>
+    <g id="slide">
+      <rect x="27" y="27" width="112" height="17" rx="3"/>
+      <path d="M28 63H322" stroke="currentColor" stroke-width="2.5"/>
+      <path d="M28 95H128 M28 115H158 M28 135H141 M28 155H105" stroke="currentColor" stroke-width="8"/>
+      <rect x="194" y="141" width="24" height="32" rx="2"/>
+      <rect x="228" y="122" width="24" height="51" rx="2"/>
+    </g>
+    <g id="updated">
+      <use xlink:href="#slide"/>
+      <rect x="262" y="98" width="24" height="75" rx="2"/>
+    </g>
+  </defs>
+
+  <rect width="100%" height="100%" fill="#faf9f4"/>
+  <rect width="100%" height="100%" fill="url(#dots)"/>
+  <rect width="100%" height="100%" fill="url(#fade)"/>
+  <use xlink:href="#cross" x="40" y="40"/>
+  <use xlink:href="#cross" x="1240" y="40"/>
+  <use xlink:href="#cross" x="40" y="520"/>
+  <use xlink:href="#cross" x="1240" y="520"/>
+
+  <g id="brand" transform="translate(70 10) scale(.96)">
+    <g transform="translate(0 139)" stroke-width="4" stroke-linejoin="round" stroke="#faf9f4">
+      <path fill="#15256b" d="M0 72 54 46 108 72 54 99Z"/>
+      <path fill="#3657f5" d="M0 49 54 23 108 49 54 76Z"/>
+      <path fill="#ff662f" d="M0 26 54 0 108 26 54 53Z"/>
+    </g>
+    <text x="127" y="234" font-size="132" font-weight="700" letter-spacing="-5">Strata</text>
+    <g font-size="36" letter-spacing="-.8">
+      <text y="304">Portable, Git-like version control</text>
+      <text y="350">for everyday Office documents.</text>
+    </g>
+    <g transform="translate(2 410)" class="mono">
+      <g fill="none" stroke-width="3.2" stroke-linejoin="round" stroke-linecap="round">
+        <path stroke="#3454ea" d="M0-21H17L25-13V8H0Z M6-10H14 M6-4H19 M6 2H15"/>
+        <path stroke="#dc4817" d="M177-20H208V3H177Z M193 3V9 M185 9H201 M185-4V-7 M192-4V-11 M199-4V-15"/>
+        <path stroke="#098362" d="M357-20H387V7H357Z M357-11H387 M357-2H387 M367-11V7 M377-11V7"/>
+      </g>
+      <text x="36" y="3">.docx</text>
+      <text x="217" y="3">.pptx</text>
+      <text x="396" y="3">.xlsx</text>
+    </g>
+  </g>
+
+  <g id="stack" transform="translate(854 66)">
+    <g stroke="#6379bc" stroke-dasharray="5 7" stroke-width="2" fill="none">
+      <path d="M350 105V315 M-143 112V322"/>
+      <path d="M-143 342 207 447 350 335"/>
+    </g>
+    <g transform="matrix(1 .30 -.70 .55 0 210)">
+      <use xlink:href="#edge" fill="url(#ink)"/>
+      <use xlink:href="#slide" fill="#a5b7ff" color="#91a9fc"/>
+    </g>
+    <g id="middle">
+      <g transform="matrix(1 .30 -.70 .55 0 105)">
+        <use xlink:href="#edge" fill="url(#paper)"/>
+        <use xlink:href="#updated" fill="#5e79f5" color="#6d87e1"/>
+      </g>
+    </g>
+    <g id="newest">
+      <g transform="matrix(1 .30 -.70 .55 0 0)">
+        <use xlink:href="#edge" fill="#fff"/>
+        <use xlink:href="#updated" fill="#3456f4" color="#acbdf0"/>
+        <rect x="296" y="78" width="24" height="95" rx="2" fill="#ff662f"/>
+        <circle cx="310" cy="34" r="9" fill="#ff662f"/>
+      </g>
+    </g>
+    <g id="versions" transform="translate(-187 112)">
+      <path d="M0 0V210" stroke="#192d71" stroke-width="4"/>
+      <path d="M0 0H37 M0 105H37 M0 210H37" stroke="#192d71" stroke-width="2.5"/>
+      <g fill="#faf9f4" stroke="#192d71" stroke-width="4">
+        <circle cy="210" r="10"/>
+        <circle cy="105" r="10"/>
+        <circle r="12" fill="#ff662f"/>
+      </g>
+      <g class="mono" text-anchor="end">
+        <text x="-24" y="9">v3</text>
+        <text x="-24" y="114">v2</text>
+        <text x="-24" y="219">v1</text>
+      </g>
+    </g>
+  </g>
+</svg>

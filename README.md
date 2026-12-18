@@ -1,38 +1,91 @@
-# Strata
+<picture>
+  <source media="(max-width: 640px)" srcset="docs/assets/strata-mobile.png">
+  <source media="(prefers-reduced-motion: reduce)" srcset="docs/assets/strata-social.png">
+  <img src="docs/assets/strata.svg" width="100%" alt="Strata — Portable, Git-like version control for everyday Office documents. Three revisions of a slide stack inside one file.">
+</picture>
 
-Strata keeps version history inside a PowerPoint deck (`.pptx`), Word document
-(`.docx`) or Excel workbook (`.xlsx`). Open the file as usual in Office. Strata
-can show what changed by slide, paragraph or cell and restore an earlier version.
+**One file carries its own history.** Send `deck.pptx` to a teammate and they can open it in
+PowerPoint as usual. With Strata, they can also compare slides, restore an earlier draft, or
+merge edits from two copies. The same commands work on Word paragraphs and Excel cells.
 
-```
-$ strata log deck.pptx
-v3   291940a8  2026-12-15 11:54  unknown            Edit slide 3 “Team” (auto)
-v2   8afd4872  2026-12-15 11:54  agent:claude       Edit slide 2 “Market size” (auto)
-v1   131b6cfa  2026-12-15 11:54  user:david         First draft
-
-$ strata diff deck.pptx v1 v3
-v1 → v3: Edit slides 2, 3
-
-Slide 2 “Market size”: modified
-  - Body of Market size
-  + TAM is $6.2B, up from $4B
-Slide 3 “Team”: modified
-  - Body of Team
-  + Hired a CFO
-```
+[Quick start](#quick-start) · [Merging](#working-with-other-people) · [For agents](#for-agents) · [Commands](#commands) · [File format](SPEC.md)
 
 ## Quick start
 
+Install with [uv](https://docs.astral.sh/uv/). Strata runs locally on Python 3.9+ with just the standard library.
+
 ```bash
-strata status deck.pptx           # is it tracked; anything unrecorded?
-strata log deck.pptx              # every version, newest first
-strata diff deck.pptx             # what changed since the last version
-strata undo deck.pptx             # undo the latest change (run again to redo)
-strata restore deck.pptx v3       # bring back an old version, as a new version
-strata merge deck.pptx bob.pptx   # bring in the changes from Bob's copy
+uv tool install git+https://github.com/dchu917/strata
 ```
 
-Strata records untracked Office edits before its next wrapped edit. Run `strata` with no arguments for this list.
+Start with a closed copy of a deck. Record the first draft, change the launch date in PowerPoint,
+then save and close the file before recording the second version.
+
+```bash
+strata commit deck.pptx -m "First draft"
+
+# Edit, save and close deck.pptx.
+strata commit deck.pptx -m "Move launch to July"
+strata diff deck.pptx v1 v2
+```
+
+```diff
+v1 → v2: Edit slide 1 “Launch”
+
+Slide 1 “Launch”: modified
+- Ship in June
++ Ship in July
+```
+
+Run `strata log deck.pptx` to see the history. Run `strata restore deck.pptx v1` to bring June
+back as **v3**. The July draft stays available as **v2**.
+
+> [!IMPORTANT]
+> A tracked file includes deleted slides, earlier wording and old workbook values.
+> For a copy without Strata history, run `strata strip deck.pptx -o share.pptx`.
+> Some editors remove embedded history on save. [Check your editor](#checking-office-saves) before relying on it.
+
+## Working with other people
+
+Share a tracked file with a teammate. Once they send back their edited copy, merge it into yours.
+
+```bash
+strata merge deck.pptx deck-from-bob.pptx
+```
+
+Strata finds the last shared version and compares both copies with it.
+
+| Changes since the shared version | Result |
+|---|---|
+| edited different slides, or different shapes on one slide | Both edits kept |
+| edited different paragraphs of a Word file | Both edits kept |
+| edited different cells on [compatible Excel sheets](#excel-workbooks) | Both edits kept |
+| added slides | All kept, each where its author put it (yours first at the same spot) |
+| one deleted a slide, the other didn't touch it | Deleted |
+| changed the same shape, paragraph or cell differently | A **conflict**: nothing is written until you choose |
+
+On a conflict, Strata shows what each side wrote and stops. Run the merge again with
+`--keep mine`, `--keep theirs`, or `--keep both`. Keeping both puts the two slides or
+paragraphs next to each other, yours first. For Excel cell conflicts, Strata keeps your
+cell active and puts both alternatives on a review sheet.
+
+Bob's file stays untouched. Send him the merged file and he can catch up by running
+`strata merge deck-from-bob.pptx deck.pptx`. His versions appear under the merge
+in `strata log` and can be restored by ID.
+
+Both copies need a shared history. Use tracked files for collaboration and save
+`strata strip` for copies that can leave the team without that history.
+
+## Automatic version history
+
+| Who edits | What records the version |
+|---|---|
+| An agent or script | `strata run FILE --author agent:name -- <command>`, or `with strata.session(path, author=...)` in Python. The edit becomes one version with a message written from the diff. |
+| A person in PowerPoint, Word or Excel | `strata watch <folder>` records a version on every save. Saves made while the app has the file open are queued and folded in when it closes. |
+| A person, with no watcher running | The next Strata command that writes the file first records their edits as their own version, credited to the name in the file's "last modified by" field. An agent's work is never mixed into the same version as a person's. |
+
+`restore` never discards anything: it captures unrecorded edits first, then adds the old
+state as a new version, so a restore can itself be undone.
 
 ## For agents
 
@@ -45,54 +98,11 @@ strata run deck.pptx --author agent:claude -m "Tighten slide 3" -- python edit.p
 
 Read before editing with `strata status FILE --json` (if `open_in_app` is true, ask the user
 to close the file). Undo your own change with `strata undo FILE`. In Python:
-`with strata.session(path, author="agent:claude"): ...`. A Claude skill with these rules is in
-[skill/strata/SKILL.md](skill/strata/SKILL.md).
-
-## Install
-
-```bash
-uv tool install git+https://github.com/dchu917/strata
-```
-
-or, from a clone, `uv tool install --editable .` so changes to the code take effect at once.
-No dependencies beyond Python 3.9+.
-
-To let Claude Code (or another agent that reads skills) use it, link the skill:
+`with strata.session(path, author="agent:claude"): ...`. From a clone, link the [agent skill](skill/strata/SKILL.md) for Claude Code.
 
 ```bash
 ln -s "$PWD/skill/strata" ~/.claude/skills/strata
 ```
-
-For development: `uv venv && uv pip install -e ".[dev]" && .venv/bin/pytest`.
-
-## Repository layout
-
-| Path | What it is |
-|---|---|
-| `strata/opc.py` | Reads and writes the Office package; adds and removes the history part |
-| `strata/store.py` | The history: content-addressed objects, commits, prune, verify |
-| `strata/delta.py` | Byte differences between revisions of a part |
-| `strata/semantic.py` | Slide, paragraph and cell comparisons and automatic messages |
-| `strata/excel.py`, `strata/excel_merge.py` | Excel cell comparisons and three-way merges |
-| `strata/merging.py` | Three-way merge of two copies: by slide and shape, or by paragraph |
-| `strata/document.py` | `Document` and `Session`, the main API |
-| `strata/watch.py` | The save watcher |
-| `strata/cache.py` | The per-machine safety copy of each history |
-| `strata/cli.py` | The `strata` command |
-| `scripts/office-save-test.sh` | Checks that PowerPoint, Word or Excel keeps the history on save |
-| `skill/strata/SKILL.md` | Instructions for agents |
-| `SPEC.md` | The file format |
-
-## How versions get recorded without anyone committing
-
-| Who edits | What records the version |
-|---|---|
-| An agent or script | `strata run FILE --author agent:name -- <command>`, or `with strata.session(path, author=...)` in Python. The edit becomes one version with a message written from the diff. |
-| A person in PowerPoint, Word or Excel | `strata watch <folder>` records a version on every save. Saves made while the app has the file open are queued and folded in when it closes. |
-| A person, with no watcher running | The next Strata command that writes the file first records their edits as their own version, credited to the name in the file's "last modified by" field. An agent's work is never mixed into the same version as a person's. |
-
-`restore` never discards anything: it captures unrecorded edits first, then adds the old
-state as a new version, so a restore can itself be undone.
 
 ## Commands
 
@@ -168,35 +178,6 @@ Use `.xlsx` for workbooks. Binary Excel, macro-enabled files, CSV and native
 cloud sheets are outside this workflow. Some editors discard custom XML. Use
 `strata run` around exporters and keep a backup until you test your Office version.
 
-## Working with other people
-
-Send someone a tracked file; they edit their copy (in PowerPoint, Word, or with an agent) and
-send it back. Then:
-
-```bash
-strata merge deck.pptx deck-from-bob.pptx
-```
-
-Strata knows from the two histories where the copies went apart, and combines both sides'
-changes since then:
-
-| Both of you... | Result |
-|---|---|
-| edited different slides, or different shapes on one slide | Both edits kept |
-| edited different paragraphs of a Word file | Both edits kept |
-| added slides | All kept, each where its author put it (yours first at the same spot) |
-| one deleted a slide, the other didn't touch it | Deleted |
-| changed the same shape or paragraph differently | A **conflict**: nothing is written until you choose |
-
-On a conflict Strata lists what each side wrote and stops. Run it again with `--keep mine`,
-`--keep theirs`, or `--keep both` (both slides side by side, or both versions of the
-paragraphs, yours first). Bob's file is never changed; send him the merged file, and when he
-runs `strata merge deck-from-bob.pptx deck.pptx` his copy simply catches up. His versions
-show in `strata log` under the merge, and any of them can be restored by id.
-
-Merging needs both copies to carry the history, so share the tracked file itself, not a
-`strip`ped copy.
-
 ## Compact history
 
 Word documents, PowerPoint decks and Excel workbooks use compact history by default. Strata
@@ -223,7 +204,15 @@ remains independent of those deltas.
 
 ## Running checks
 
-Install the development dependencies and run `python -m pytest -ra`.
+From a clone, use `uv tool install --editable .` for a CLI that picks up local code changes.
+To install the development dependencies and run the suite, use the following commands.
+
+```bash
+uv venv
+uv pip install -e ".[dev]"
+.venv/bin/python -m pytest -ra
+```
+
 The suite uses synthetic files and isolated caches. It compares randomized
 Excel merges with a three-way reference calculation, checks each of 74
 revisions against its original worksheet bytes and tests conflict handling,
@@ -274,5 +263,20 @@ scripts/office-save-test.sh check deck.pptx report.docx model.xlsx
 `check` prints PASS when the history is still in the file and the app's edit shows up as a
 change, and FAIL when the app dropped the history.
 
-The format is specified in [SPEC.md](SPEC.md). An agent skill is in
-[skill/strata/SKILL.md](skill/strata/SKILL.md).
+## Repository layout
+
+| Path | What it is |
+|---|---|
+| `strata/opc.py` | Reads and writes the Office package; adds and removes the history part |
+| `strata/store.py` | The history: content-addressed objects, commits, prune, verify |
+| `strata/delta.py` | Byte differences between revisions of a part |
+| `strata/semantic.py` | Slide, paragraph and cell comparisons and automatic messages |
+| `strata/excel.py`, `strata/excel_merge.py` | Excel cell comparisons and three-way merges |
+| `strata/merging.py` | Three-way merge of two copies: by slide and shape, or by paragraph |
+| `strata/document.py` | `Document` and `Session`, the main API |
+| `strata/watch.py` | The save watcher |
+| `strata/cache.py` | The per-machine safety copy of each history |
+| `strata/cli.py` | The `strata` command |
+| `scripts/office-save-test.sh` | Checks that PowerPoint, Word or Excel keeps the history on save |
+| `skill/strata/SKILL.md` | Instructions for agents |
+| `SPEC.md` | The file format |
