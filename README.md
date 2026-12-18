@@ -12,6 +12,15 @@ merge edits from two copies. The same commands work on Word paragraphs and Excel
 
 ## Quick start
 
+**Copy and paste this into your agent.**
+
+```text
+Read https://github.com/dchu917/strata and help me use it.
+```
+
+<details>
+<summary>Prefer the terminal? Install Strata and compare two drafts</summary>
+
 Install with [uv](https://docs.astral.sh/uv/). Strata runs locally on Python 3.9+ with just the standard library.
 
 ```bash
@@ -39,6 +48,8 @@ Slide 1 “Launch”: modified
 
 Run `strata log deck.pptx` to see the history. Run `strata restore deck.pptx v1` to bring June
 back as **v3**. The July draft stays available as **v2**.
+
+</details>
 
 > [!IMPORTANT]
 > A tracked file includes deleted slides, earlier wording and old workbook values.
@@ -166,22 +177,14 @@ state as a new version, so a restore can itself be undone.
 
 ## For agents
 
-Working with several agents? [Split a deck into parallel assignments and merge the results](#multi-agent-editing).
-
-**Paste this into your agent** to set up version history for local Office files.
-
-```text
-Set up Strata for my local Word, PowerPoint and Excel files.
-If needed, run `uv tool install git+https://github.com/dchu917/strata`.
-If you're Codex, run `strata skill --install codex`.
-If you're Claude Code, run `strata skill --install claude`.
-Read and follow the output of `strata skill`. Verify setup without
-changing my documents.
-```
+If you're an agent following the [Quick start prompt](#quick-start), set up
+Strata using the steps below. Verify it on a temporary file by recording two
+versions and showing the diff. Leave the user's existing documents untouched.
+For multiple agents, [give each one a branch](#multi-agent-editing).
 
 ### Install from the terminal
 
-Run the install once, then choose the command for your agent. No clone required.
+If Strata isn't installed, run the following command. No clone required.
 
 ```bash
 uv tool install git+https://github.com/dchu917/strata
@@ -193,7 +196,9 @@ uv tool install git+https://github.com/dchu917/strata
 | [Claude Code](https://code.claude.com/docs/en/skills) | `strata skill --install claude` |
 | Other agents | `strata skill` prints the [same instructions](skill/strata/SKILL.md) offline |
 
-Start a new session after installation. For a single project, run
+Install the skill for your agent, then run `strata skill` and follow its instructions
+in the current session. Start a new session to pick up the installed skill.
+For a single project, run
 `strata skill --install codex --project` or `strata skill --install claude --project`
 from its root. The installer prints the destination,
 leaves existing instructions intact and can be run again to check the install.
