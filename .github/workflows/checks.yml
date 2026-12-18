@@ -1,0 +1,35 @@
+name: Strata checks
+on:
+  push:
+    branches: [main]
+  pull_request:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  test:
+    runs-on: ubuntu-latest
+    timeout-minutes: 12
+    strategy:
+      fail-fast: false
+      matrix:
+        python: ["3.9", "3.11", "3.14"]
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-python@v5
+        with:
+          python-version: ${{ matrix.python }}
+      - name: Install test dependencies
+        run: python -m pip install '.[dev]'
+      - name: Install the independent spreadsheet engine
+        if: matrix.python == '3.14'
+        run: |
+          sudo apt-get update -qq
+          sudo apt-get install -y --no-install-recommends libreoffice-calc
+          echo "STRATA_REQUIRE_CALC=1" >> "$GITHUB_ENV"
+      - name: Check file integrity, compressed histories and merges
+        run: python -m pytest -ra

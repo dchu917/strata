@@ -1,6 +1,6 @@
 # Strata history formats 1 and 2
 
-A Strata document is an ordinary Office Open XML package (`.pptx`, `.docx`) with one
+A Strata document is an ordinary Office Open XML package (`.pptx`, `.docx`, `.xlsx`) with one
 additional custom XML part that holds the document's version history. Any app that reads
 Office files reads a Strata document. Any tool that implements this spec can read and
 extend the history.
@@ -14,7 +14,7 @@ Four things are added to the package:
 | History part | `customXml/item<N>.xml`, root element `strata` in namespace `urn:strata:history:1` |
 | Properties part | `customXml/itemProps<N>.xml`, a `ds:datastoreItem` whose `ds:schemaRef` is `urn:strata:history:1` |
 | Part relationships | `customXml/_rels/item<N>.xml.rels`, linking the history part to its properties part |
-| Registration | A `customXml` relationship from the main document part (`ppt/presentation.xml`, `word/document.xml`) to the history part, and an `Override` for the properties part in `[Content_Types].xml` |
+| Registration | A `customXml` relationship from the main document part (`ppt/presentation.xml`, `word/document.xml`, `xl/workbook.xml`) to the history part, and an `Override` for the properties part in `[Content_Types].xml` |
 
 Writers start at N = 900 to stay clear of parts other tools add. Office renumbers custom
 XML parts when it saves, so **readers must find the history part by its namespace, not by
@@ -148,3 +148,10 @@ How changes combine is up to the writer. This implementation merges PowerPoint b
 table). A change made on only one side is taken; the same change on both sides is taken
 once; different changes to the same slide shape or paragraph are a conflict, which the
 user settles by keeping their version, the other version, or both.
+
+Excel uses the same history format and byte deltas. A cell merge resolves each
+copy's shared strings and compares cells at the same sheet and address, including
+style references and formula expressions. The result uses inline strings and
+requests a full recalculation. For conflicting cells, keeping both puts both
+alternatives on a review worksheet as text and leaves the destination cell active.
+Incompatible workbook structures require a whole-workbook choice.

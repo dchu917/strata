@@ -1,6 +1,6 @@
 """Watch files or folders and record a version every time a document is saved.
 
-While a document is open in PowerPoint or Word the file cannot safely be
+While a document is open in PowerPoint, Word or Excel the file cannot safely be
 rewritten, so each save is copied aside and the copies are folded into the
 file's history once the app closes it.
 """
@@ -17,7 +17,7 @@ from . import cache, opc
 from .document import Document
 from .opc import StrataError
 
-EXTENSIONS = (".pptx", ".docx")
+EXTENSIONS = (".pptx", ".docx", ".xlsx")
 
 
 def _iso(ts: float) -> str:

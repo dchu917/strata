@@ -97,13 +97,17 @@ class History:
         h._format = meta.get("format", 1)
         for c in stored:
             c = dict(c)
-            delta = c.pop("delta", None)
-            if delta is not None:
+            changes = c.pop("delta", None)
+            if changes is not None:
+                if c.get("parent") not in h.commits:
+                    raise StrataError("invalid history: missing parent for a tree delta")
                 tree = dict(h.commits[c["parent"]]["tree"])
-                for p in delta.get("del", []):
+                for p in changes.get("del", []):
                     tree.pop(p, None)
-                tree.update(delta.get("set", {}))
+                tree.update(changes.get("set", {}))
                 c["tree"] = tree
+            if c["id"] in h.commits:
+                raise StrataError("invalid history: duplicate commit id")
             h.commits[c["id"]] = c
         h.head = meta.get("head")
         return h
@@ -250,6 +254,8 @@ class History:
         """Commits from `start` (default HEAD) back to the oldest one kept."""
         out, cid = [], start or self.head
         while cid and cid in self.commits:
+            if len(out) >= len(self.commits):
+                raise StrataError("cycle in version history")
             out.append(self.commits[cid])
             cid = self.commits[cid].get("parent")
         return out
@@ -305,6 +311,8 @@ class History:
         mainline = set(self.ancestors(commit.get("parent")))
         out, cid = [], commit["merged"]
         while cid and cid in self.commits and cid not in mainline:
+            if len(out) >= len(self.commits):
+                raise StrataError("cycle in merged history")
             out.append(self.commits[cid])
             cid = self.commits[cid].get("parent")
         return out
@@ -346,16 +354,43 @@ class History:
         oldest["pruned"] = oldest.get("pruned", 0) + len(dropped) + sum(c.get("pruned", 0) for c in dropped)
         oldest["parent"] = None
         self.commits = {c["id"]: c for c in chain[:keep]}
+        for c in self.commits.values():
+            if c.get("merged") not in self.commits:
+                c.pop("merged", None)
         return len(dropped)
 
     def verify(self) -> list[str]:
         problems = []
+        if self.commits and not self.head:
+            problems.append("history has no HEAD")
         if self.head and self.head not in self.commits:
             problems.append(f"HEAD points at a missing commit {self.head[:10]}")
+        if len(self.ancestors()) != len(self.commits):
+            problems.append("history has unreachable commits")
+        # A merged-in branch may have a higher sequence number than its
+        # merging commit. Check both edge types without relying on order.
+        pending = {cid: {c[k] for k in ("parent", "merged") if c.get(k)}
+                   for cid, c in self.commits.items()}
+        children: dict[str, list[str]] = {}
+        for cid, parents in pending.items():
+            for parent in parents:
+                children.setdefault(parent, []).append(cid)
+        ready = [cid for cid, parents in pending.items() if not parents]
+        while ready:
+            done = ready.pop()
+            del pending[done]
+            for child in children.get(done, []):
+                pending[child].remove(done)
+                if not pending[child]:
+                    ready.append(child)
+        if pending and not children.keys() - self.commits.keys():
+            problems.append("cycle in version history")
         checked: set[str] = set()
         for c in self.commits.values():
             if c.get("parent") and c["parent"] not in self.commits:
                 problems.append(f"v{c['seq']} has a missing parent")
+            if c.get("merged") and c["merged"] not in self.commits:
+                problems.append(f"v{c['seq']} has a missing merged commit")
             for path, oid in c["tree"].items():
                 if oid in checked:
                     continue

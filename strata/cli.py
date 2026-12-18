@@ -153,12 +153,17 @@ def cmd_merge(args) -> int:
     me, them = os.path.basename(args.file), r["from"]
     if r["result"] == "conflicts":
         n = len(r["conflicts"])
+        whole = any(c["where"] == "Entire workbook" for c in r["conflicts"])
+        both = ("  --keep both     keep your conflicting cells active and list both versions on a review sheet"
+                if opc.kind_of(doc.clean.get) == "xlsx" else
+                "  --keep both     keep both (slides side by side; paragraphs one after the other)")
         text = "\n".join([f"Not merged: {n} conflict{'s' if n > 1 else ''}. Both copies changed the same thing.",
                           *_conflict_lines(r["conflicts"]), "",
+                          "Choose which entire workbook to keep:" if whole else
                           "Choose what to keep, then run the merge again with one of:",
                           f"  --keep mine     keep your version of {'each' if n > 1 else 'it'}",
                           f"  --keep theirs   keep the version in {them}",
-                          "  --keep both     keep both (slides side by side; paragraphs one after the other)",
+                          *([] if whole else [both]),
                           f"Nothing was written. {me} and {them} are unchanged."])
         _emit(args, r, text)
         return 3
@@ -262,7 +267,7 @@ def cmd_watch(args) -> int:
 
 
 def build_parser() -> argparse.ArgumentParser:
-    p = argparse.ArgumentParser(prog="strata", description="Version history that lives inside .pptx and .docx files.")
+    p = argparse.ArgumentParser(prog="strata", description="Version history inside .pptx, .docx and .xlsx files.")
     sub = p.add_subparsers(dest="cmd", required=True)
 
     def add(name, fn, help, file=True, write=False, aliases=()):
@@ -281,7 +286,7 @@ def build_parser() -> argparse.ArgumentParser:
     sp = add("commit", cmd_commit, "Record the file as it is now.", write=True, aliases=["save"])
     sp.add_argument("-m", "--message", help="what changed (default: a summary written from the diff)")
     add("capture", cmd_capture, "Record unrecorded edits as an automatic version, credited to whoever last saved.", write=True)
-    sp = add("diff", cmd_diff, "What changed, by slide or paragraph. Default: latest version vs the file now.")
+    sp = add("diff", cmd_diff, "What changed, by slide, paragraph or cell. Default: latest version vs the file now.")
     sp.add_argument("a", nargs="?", help="older version (default HEAD)")
     sp.add_argument("b", nargs="?", help="newer version (default: the file now)")
     sp = add("show", cmd_show, "Print the text of a version.")
@@ -315,11 +320,11 @@ def build_parser() -> argparse.ArgumentParser:
     return p
 
 
-QUICK = """strata: version history inside .pptx and .docx files
+QUICK = """strata: version history inside .pptx, .docx and .xlsx files
 
   strata status FILE            what's recorded, and any unrecorded edits
   strata log FILE               every version, newest first
-  strata diff FILE [v2] [v5]    what changed, by slide or paragraph
+  strata diff FILE [v2] [v5]    what changed, by slide, paragraph or cell
   strata undo FILE              undo the latest change (run again to redo)
   strata restore FILE v3        bring back an old version, as a new version
   strata commit FILE -m "..."   record the file now, with a message

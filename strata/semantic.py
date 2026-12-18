@@ -1,4 +1,4 @@
-"""Diffs and text extraction in terms people use: slides and paragraphs, not XML."""
+"""Diffs and text extraction for slides, paragraphs and workbook cells."""
 from __future__ import annotations
 
 import difflib
@@ -6,6 +6,7 @@ import re
 from typing import Callable, Optional
 from xml.etree import ElementTree as ET
 
+from . import excel
 from .opc import kind_of, main_part, relationships, rels_of
 from .store import is_volatile
 
@@ -262,6 +263,9 @@ def diff(a: Snap, b: Snap) -> dict:
     elif kind == "docx":
         result.update(_diff_docx(a, b))
         bits = _summary_docx(result)
+    elif kind == "xlsx":
+        changes, bits = excel.diff(a, b)
+        result.update(changes)
     paths = sorted(set(a.tree) | set(b.tree))
     parts = {
         "added": [p for p in paths if p not in a.tree and not is_volatile(p)],
@@ -271,6 +275,8 @@ def diff(a: Snap, b: Snap) -> dict:
     result["parts"] = parts
     touched = sum(len(v) for v in parts.values())
     result["changed"] = touched > 0
+    if not bits and touched and kind == "xlsx":
+        bits = ["change workbook formatting, cached results or other parts"]
     if not bits and touched:
         bits = [f"change formatting or media ({touched} part{'' if touched == 1 else 's'})"]
     summary = "; ".join(bits)
@@ -284,6 +290,8 @@ def text(snap: Snap) -> str:
         return _text_pptx(snap)
     if kind == "docx":
         return "\n".join(paragraphs(snap)) + "\n"
+    if kind == "xlsx":
+        return excel.text(snap)
     return "\n".join(sorted(snap.tree)) + "\n"
 
 
@@ -309,7 +317,8 @@ def render(d: dict) -> str:
         lines.append(f"Paragraph {h['paragraph']}:")
         lines += [f"  - {t}" for t in h["removed"]]
         lines += [f"  + {t}" for t in h["added"]]
-    if not d.get("slides") and not d.get("paragraphs"):
+    lines += excel.render(d)
+    if not any(d.get(k) for k in ("slides", "paragraphs", "sheets", "sheets_reordered")):
         for key in ("added", "removed", "modified"):
             lines += [f"  {key}: {p}" for p in d["parts"][key]]
     return "\n".join(lines).rstrip()

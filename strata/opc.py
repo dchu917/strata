@@ -1,7 +1,7 @@
-"""Read and write Office packages (.pptx, .docx) and embed the Strata history part.
+"""Read and write Office packages (.pptx, .docx, .xlsx) and embed the Strata history part.
 
 An Office file is a ZIP of parts. Strata stores its history in one custom XML
-part, the one kind of foreign part PowerPoint and Word keep when they save.
+part. Editors may discard custom XML, so Strata also keeps a local backup.
 `split` separates a package into the plain document and the history payload;
 `embed` puts them back together.
 """

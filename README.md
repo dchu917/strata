@@ -1,9 +1,8 @@
 # Strata
 
-Version history that lives inside a `.pptx` or `.docx` file. The file stays a normal
-PowerPoint or Word document; the history travels with it as one extra part. Think of it
-as single-file git, with two differences: versions are recorded automatically, and diffs
-are by slide and paragraph instead of by line.
+Strata keeps version history inside a PowerPoint deck (`.pptx`), Word document
+(`.docx`) or Excel workbook (`.xlsx`). Open the file as usual in Office. Strata
+can show what changed by slide, paragraph or cell and restore an earlier version.
 
 ```
 $ strata log deck.pptx
@@ -33,8 +32,7 @@ strata restore deck.pptx v3       # bring back an old version, as a new version
 strata merge deck.pptx bob.pptx   # bring in the changes from Bob's copy
 ```
 
-You never have to commit: edits made in PowerPoint or Word become versions the next time
-anything touches the file. Run `strata` with no arguments for this list.
+Strata records untracked Office edits before its next wrapped edit. Run `strata` with no arguments for this list.
 
 ## For agents
 
@@ -74,13 +72,14 @@ For development: `uv venv && uv pip install -e ".[dev]" && .venv/bin/pytest`.
 | `strata/opc.py` | Reads and writes the Office package; adds and removes the history part |
 | `strata/store.py` | The history: content-addressed objects, commits, prune, verify |
 | `strata/delta.py` | Byte differences between revisions of a part |
-| `strata/semantic.py` | Slide- and paragraph-level diffs and auto-written messages |
+| `strata/semantic.py` | Slide, paragraph and cell comparisons and automatic messages |
+| `strata/excel.py`, `strata/excel_merge.py` | Excel cell comparisons and three-way merges |
 | `strata/merging.py` | Three-way merge of two copies: by slide and shape, or by paragraph |
 | `strata/document.py` | `Document` and `Session`, the main API |
 | `strata/watch.py` | The save watcher |
 | `strata/cache.py` | The per-machine safety copy of each history |
 | `strata/cli.py` | The `strata` command |
-| `scripts/office-save-test.sh` | Checks that PowerPoint or Word keeps the history on save |
+| `scripts/office-save-test.sh` | Checks that PowerPoint, Word or Excel keeps the history on save |
 | `skill/strata/SKILL.md` | Instructions for agents |
 | `SPEC.md` | The file format |
 
@@ -89,7 +88,7 @@ For development: `uv venv && uv pip install -e ".[dev]" && .venv/bin/pytest`.
 | Who edits | What records the version |
 |---|---|
 | An agent or script | `strata run FILE --author agent:name -- <command>`, or `with strata.session(path, author=...)` in Python. The edit becomes one version with a message written from the diff. |
-| A person in PowerPoint or Word | `strata watch <folder>` records a version on every save. Saves made while the app has the file open are queued and folded in when it closes. |
+| A person in PowerPoint, Word or Excel | `strata watch <folder>` records a version on every save. Saves made while the app has the file open are queued and folded in when it closes. |
 | A person, with no watcher running | The next Strata command that writes the file first records their edits as their own version, credited to the name in the file's "last modified by" field. An agent's work is never mixed into the same version as a person's. |
 
 `restore` never discards anything: it captures unrecorded edits first, then adds the old
@@ -136,6 +135,39 @@ doc.diff("v1", "v2")       # structured diff
 doc.text("v1")             # text of an old version
 ```
 
+## Excel workbooks
+
+```bash
+strata commit report.xlsx -m "Initial workbook"
+strata run report.xlsx --author agent:codex -- python update.py report.xlsx
+strata diff report.xlsx v1 v2
+strata show report.xlsx v1
+strata merge report.xlsx reviewed.xlsx
+```
+
+Comparisons show sheet names, addresses, stored values, style indexes and formula
+text. Excel displays numbers using cell formats. Strata reports the stored values
+and does not evaluate formulas. A cached result changing on its own is a package
+change. Full workbook snapshots include charts, styles, hidden sheets and other
+parts even if the text view omits them.
+
+Excel merges match cells by address on compatible sheets. Independent changes
+combine. A conflicting cell stops the merge until you select `--keep mine`,
+`--keep theirs` or `--keep both`. The last choice keeps your cell active and
+records both alternatives as text on a new review sheet. After a cell merge
+Strata clears stale formula caches and requests recalculation on open. Recalculate
+in Excel before relying on the results, especially in manual calculation mode.
+
+If layout, style tables, grouped formulas or related parts prevent a safe cell
+merge, Strata reports a whole-workbook conflict. In that case mine or theirs
+selects the entire workbook. Both originals remain in history. Align structural
+changes first if you need to combine individual cells. Row insertions and sorts
+can change the meaning of an address, so review the diff before merging.
+
+Use `.xlsx` for workbooks. Binary Excel, macro-enabled files, CSV and native
+cloud sheets are outside this workflow. Some editors discard custom XML. Use
+`strata run` around exporters and keep a backup until you test your Office version.
+
 ## Working with other people
 
 Send someone a tracked file; they edit their copy (in PowerPoint, Word, or with an agent) and
@@ -167,7 +199,7 @@ Merging needs both copies to carry the history, so share the tracked file itself
 
 ## Compact history
 
-Word documents and PowerPoint decks use compact history by default. Strata
+Word documents, PowerPoint decks and Excel workbooks use compact history by default. Strata
 stores unchanged parts once. During normal writes, it copies unchanged
 byte ranges from earlier parts and stores the new bytes. It saves a full part
 when a patch would save too little space or make the chain too long.
@@ -179,6 +211,8 @@ strata compact deck.pptx -o compact.pptx
 strata verify compact.pptx
 strata compact report.docx -o compact.docx
 strata verify compact.docx
+strata compact report.xlsx -o compact.xlsx
+strata verify compact.xlsx
 ```
 
 Without `-o`, compact updates a closed file in place. It verifies the repacked
@@ -187,16 +221,27 @@ Files with byte deltas use format 2. This reader opens both formats. Older
 format-1 readers cannot read a format-2 history. The visible Office document
 remains independent of those deltas.
 
+## Running checks
+
+Install the development dependencies and run `python -m pytest -ra`.
+The suite uses synthetic files and isolated caches. It compares randomized
+Excel merges with a three-way reference calculation, checks each of 74
+revisions against its original worksheet bytes and tests conflict handling,
+compaction, pruning, undo, rollback and damaged histories. Set
+`STRATA_REQUIRE_CALC=1` to require the independent LibreOffice Calc
+recalculation test. GitHub Actions requires it on Python 3.14.
+
 ## What has been tested
 
 | Check | Result |
 |---|---|
-| Automated tests for PPTX and DOCX, including compaction, restore, pruning and damaged patches | Pass |
+| Automated tests for PPTX, DOCX and XLSX, including compaction, restore, pruning and damaged patches | Pass |
 | Copies of 5 real decks from this Mac, up to 9.4 MB and 743 parts | Removing the history gives back the original bytes; history verifies |
 | python-pptx and python-docx edit a tracked file | History kept |
 | Merge tests: different slides, same slide different shapes, conflicts with each `--keep`, slides added both sides, deletes, pictures, Word paragraphs, fast-forward and merging back | Pass |
 | Merge two edited copies of a real 20-slide deck from this Mac | All four edits and the added slide kept; history verifies; LibreOffice renders all 21 slides; PowerPoint opens it with no repair prompt |
 | PowerPoint and Word (Mac) open a tracked file | Open cleanly, no repair prompt |
+| Native Excel save | Not yet verified. |
 | PowerPoint and Word **save** a tracked file | **Not tested yet.** Custom XML parts are the documented way to carry extra data through Office saves, but it needs one check on an activated copy of Office (see below). |
 | LibreOffice Writer saves a tracked .docx | History kept |
 | LibreOffice Impress saves a tracked .pptx | History dropped by the app, then put back from the safety copy (below) |
@@ -204,7 +249,7 @@ remains independent of those deltas.
 ## Things to know
 
 - **Old versions ship with the file.** Anyone you send a tracked file to can recover deleted
-  slides and earlier wording. Send `strata strip` or `strata export` output instead.
+  slides, earlier wording and previous workbook values. Send `strata strip` or `strata export` output instead.
 - **The first version roughly doubles the file size**, because the history holds its own copy
   of every part. After that, a version costs only the parts that changed; an unchanged image
   is stored once across all versions.
@@ -212,18 +257,18 @@ remains independent of those deltas.
   `~/.cache/strata/history`, keyed by file path. If an app saves the file without the history,
   Strata puts it back on its next write. This works on the machine that made the copy, and
   only while the file keeps its path. `strip --in-place` deletes the safety copy too.
-- **A file open in PowerPoint or Word is read-only to Strata.** The app would overwrite the
+- **A file open in PowerPoint, Word or Excel is read-only to Strata.** The app would overwrite the
   new history on its next save, so writes are refused until it closes. `strata watch` queues
   versions in the meantime.
 - **Google Slides, Google Docs and Keynote** rebuild the file on export, so expect them to
   drop the history like Impress does.
 
-## Checking PowerPoint and Word saves
+## Checking Office saves
 
 ```bash
-scripts/office-save-test.sh start deck.pptx report.docx
-# open each file in PowerPoint or Word, change some text, save, quit the app
-scripts/office-save-test.sh check deck.pptx report.docx
+scripts/office-save-test.sh start deck.pptx report.docx model.xlsx
+# open each file in PowerPoint, Word or Excel, change some text, save, quit the app
+scripts/office-save-test.sh check deck.pptx report.docx model.xlsx
 ```
 
 `check` prints PASS when the history is still in the file and the app's edit shows up as a

@@ -142,7 +142,7 @@ class Document:
 
     def capture(self, parts: Optional[dict] = None, time: Optional[str] = None, kind: str = "external") -> Optional[dict]:
         """Record unrecorded changes as an automatic version. This is the implicit
-        part: edits made in PowerPoint or Word get a version the next time any
+        part: edits made in PowerPoint, Word or Excel get a version the next time any
         Strata-aware tool touches the file. Returns None when nothing changed."""
         parts = self.clean if parts is None else parts
         if time is None and os.path.exists(self.path):
@@ -186,7 +186,7 @@ class Document:
 
         The two copies' shared history says where they went apart, so each side's
         changes since then are combined: slide by slide in a deck, paragraph by
-        paragraph in a Word file. `other` is not changed.
+        paragraph in a Word file, cell by cell in Excel. `other` is not changed.
 
         Returns a dict whose "result" is "merged", "fast-forward" (this copy had
         no changes of its own, so it simply takes theirs), "up-to-date", or
@@ -201,6 +201,12 @@ class Document:
             missing = name if self.history.commits else os.path.basename(self.path)
             raise StrataError(f"{missing} has no Strata history, so there is no shared starting point. "
                               "Merging works on copies of the same tracked file.")
+        if opc.kind_of(self.clean.get) != opc.kind_of(theirs.clean.get):
+            raise StrataError("cannot merge different Office file types")
+        for doc in (self, theirs):
+            problems = doc.verify()
+            if problems:
+                raise StrataError(f"cannot merge damaged history in {doc.path}: {problems[0]}")
         self.capture()
         theirs.capture()  # their unsaved-to-history edits, credited to whoever last saved; their file is not written
         mine, other_h = self.history, theirs.history

@@ -762,6 +762,9 @@ def merge(base: Parts, ours: Parts, theirs: Parts, keep: Optional[str] = None) -
     main = opc.main_part(ours.get)
     kind = opc.kind_of(ours.get)
     m = _Merge(base, ours, theirs, keep)
+    if kind == "xlsx":
+        from . import excel_merge
+        return excel_merge.merge(m)
     before = _reachable(ours)
     if kind == "pptx":
         m.pptx(main)

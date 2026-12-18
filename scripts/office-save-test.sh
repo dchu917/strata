@@ -1,10 +1,10 @@
 #!/usr/bin/env bash
-# Check that PowerPoint or Word keeps Strata's history when it saves a file.
+# Check that PowerPoint, Word or Excel keeps Strata's history when it saves a file.
 #
-#   scripts/office-save-test.sh start deck.pptx report.docx
+#   scripts/office-save-test.sh start deck.pptx report.docx model.xlsx
 #       Records a version of each file (do this before opening them).
-#   Then open each file in PowerPoint or Word, change some text, save, and close the app.
-#   scripts/office-save-test.sh check deck.pptx report.docx
+#   Then open each file in PowerPoint, Word or Excel, change some text, save, and close the app.
+#   scripts/office-save-test.sh check deck.pptx report.docx model.xlsx
 #       Reports, per file, whether the history survived the save.
 set -euo pipefail
 
@@ -18,7 +18,7 @@ case $mode in
       strata commit "$f" -m "Before Office save" --author user:office-test
     done
     echo
-    echo "Now open each file in PowerPoint or Word, change some text, save, quit the app,"
+    echo "Now open each file in PowerPoint, Word or Excel, change some text, save, quit the app,"
     echo "then run: $0 check $*"
     ;;
   check)

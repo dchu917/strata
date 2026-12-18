@@ -1,4 +1,4 @@
-"""Strata: version history that lives inside .pptx and .docx files."""
+"""Strata: version history that lives inside .pptx, .docx and .xlsx files."""
 from .document import Document, Session, default_author, session
 from .opc import LockedError, StrataError
 from .watch import Watcher

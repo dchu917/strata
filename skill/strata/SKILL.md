@@ -1,9 +1,9 @@
 ---
 name: strata
-description: Use whenever you edit, review, undo or merge a .pptx or .docx file. Strata keeps version history inside the file itself, so your edits are recorded as attributed versions, the user's own edits stay separate from yours, anything can be undone, and two people's copies can be merged. Also use to answer "what changed in this deck/doc", "bring back the old version" or "combine my copy with theirs".
+description: Use whenever you create, edit, review, undo or merge a .pptx, .docx or .xlsx file. Strata keeps version history inside the file itself, so your edits are recorded as attributed versions, the user's own edits stay separate from yours, anything can be undone, and two people's copies can be merged. Also use to answer "what changed in this deck/doc", "bring back the old version" or "combine my copy with theirs".
 ---
 
-# Strata: version history inside .pptx and .docx
+# Strata: version history inside .pptx, .docx and .xlsx
 
 Use the `strata` command. Add `--json` to any command for machine-readable output.
 Versions are named `v3`, `HEAD`, `HEAD~1`, or by commit id.
@@ -53,14 +53,25 @@ strata merge FILE OTHER --json
 and `theirs`, and ask which to keep. Then run again with `--keep mine`, `--keep theirs` or
 `--keep both`. Do not choose for them unless they told you to. OTHER is never changed.
 
+## Excel
+
+Use Strata around the normal workbook authoring tool, including exporters that
+rewrite the file. Compare values and formulas with `strata diff model.xlsx --json`.
+Review the cell addresses after sorting or moving rows. A cell merge clears
+cached formula results. Recalculate before using those values. For conflicting
+cells, `--keep both` keeps the destination active and writes both alternatives
+as text on a review sheet. If the conflict covers the entire workbook, explain
+that mine or theirs selects one complete workbook and ask which to keep.
+
 ## Rules
 
-- Sending a file out: old versions (deleted slides, earlier wording) travel inside it. Make
+- Sending a file out: old versions (deleted slides, text and cells) travel inside it. Make
   a clean copy and send that: `strata strip FILE -o FILE-to-send.pptx`. But to merge later,
   the other person needs the tracked file itself.
 - Do not run `strip --in-place` or `prune` unless the user asks: both delete history for good.
-- Word and PowerPoint writes automatically use byte deltas when they save space.
+- Word, PowerPoint and Excel writes automatically use byte deltas when they save space.
   To compact an existing history, keep the source extension and choose a fresh output path.
-  Use `strata compact report.docx -o compact.docx` for Word or
-  `strata compact deck.pptx -o compact.pptx` for PowerPoint. Run `strata verify` on the
+  Use `strata compact report.docx -o compact.docx` for Word,
+  `strata compact deck.pptx -o compact.pptx` for PowerPoint or
+  `strata compact report.xlsx -o compact.xlsx` for Excel. Run `strata verify` on the
   output. All versions remain recoverable with a format 2 reader.
