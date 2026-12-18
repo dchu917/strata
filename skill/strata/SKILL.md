@@ -45,6 +45,16 @@ strata status "$file" --json
 Require `ok: true`, `tracked: true`, `history_missing_from_file: false` and
 `unrecorded_changes: false`. If tracking fails, preserve the work and tell the user.
 
+## Parallel edits
+
+When coordinating several contributors, start everyone from separate copies of
+one tracked version. Assign distinct slides, paragraphs or cells. Each contributor
+wraps edits to their own copy with their own author label. One coordinator merges
+the returned copies into the original one at a time. Stop on conflicts, verify the
+result and compare it with the shared starting commit. Use commit IDs to identify
+branch drafts because different copies can have the same version number. Copies
+do not sync automatically.
+
 ## Inspect, restore or merge
 
 - Read history with `strata log "$file" --json`. Use `strata diff "$file" v1 v2 --json`

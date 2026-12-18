@@ -8,7 +8,7 @@
 PowerPoint as usual. With Strata, they can also compare slides, restore an earlier draft, or
 merge edits from two copies. The same commands work on Word paragraphs and Excel cells.
 
-[Quick start](#quick-start) · [Set up your agent](#for-agents) · [Merging](#working-with-other-people) · [Commands](#commands) · [File format](SPEC.md)
+[Quick start](#quick-start) · [Multi-agent editing](#multi-agent-editing) · [Set up your agent](#for-agents) · [Merging](#working-with-other-people) · [Commands](#commands) · [File format](SPEC.md)
 
 ## Quick start
 
@@ -44,6 +44,41 @@ back as **v3**. The July draft stays available as **v2**.
 > A tracked file includes deleted slides, earlier wording and old workbook values.
 > For a copy without Strata history, run `strata strip deck.pptx -o share.pptx`.
 > Some editors remove embedded history on save. [Check your editor](#checking-office-saves) before relying on it.
+
+## Multi-agent editing
+
+**Three agents can work in parallel and return one PowerPoint deck for review.**
+Give each agent a copy of the same tracked `launch.pptx`. Codex writes the overview,
+Claude updates the demo, and Gemini revises the timeline. Each agent records its
+edit with [`strata run`](#wrap-an-edit) and its own `--author` label.
+
+![Three copies of v1. The overview becomes v2, the demo merges into v3, and the timeline merges into v4.](docs/assets/parallel-edits.svg)
+
+One person or coordinating agent collects the copies and runs the merges in order.
+Each merge updates only `launch.pptx`. Stop on a conflict and [review the choices](#working-with-other-people)
+before continuing. Everyone needs the merged file to see the combined changes.
+
+```bash
+strata merge launch.pptx codex.pptx --author agent:coordinator &&
+strata merge launch.pptx claude.pptx --author agent:coordinator &&
+strata merge launch.pptx gemini.pptx --author agent:coordinator
+
+strata verify launch.pptx
+strata log launch.pptx
+strata diff launch.pptx v1 HEAD
+```
+
+The log preserves each contributor's original commit. Use its ID to inspect an
+individual draft with `strata show launch.pptx ID`. To revisit the starting point,
+`strata restore launch.pptx v1` adds a new version and keeps the merged deck in history.
+
+**Try it locally.** From a clone, run this [self-contained demo](examples/parallel_edits.py).
+It simulates the three agents with local scripts, runs real merges and leaves the
+four files in a fresh `strata-demo-*` folder. No model accounts or API keys needed.
+
+```bash
+uv run --isolated --no-project --with . --with python-pptx examples/parallel_edits.py
+```
 
 ## Working with other people
 
@@ -88,6 +123,8 @@ Both copies need a shared history. Use tracked files for collaboration and save
 state as a new version, so a restore can itself be undone.
 
 ## For agents
+
+Working with several agents? [Split a deck into parallel assignments and merge the results](#multi-agent-editing).
 
 **Paste this into your agent** to set up version history for local Office files.
 

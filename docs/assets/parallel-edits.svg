@@ -1,0 +1,59 @@
+<svg xmlns="http://www.w3.org/2000/svg" xmlns:xlink="http://www.w3.org/1999/xlink" viewBox="0 0 800 320" width="800" height="320" role="img" aria-labelledby="title desc">
+  <title id="title">Three agents, one launch deck</title>
+  <desc id="desc">Each agent starts with a copy of v1. Codex updates the overview, becoming v2. The coordinator merges Claude’s demo for v3, then Gemini’s timeline for v4.</desc>
+  <style>
+    text { font: 22px "Helvetica Neue", Helvetica, Arial, sans-serif; fill: #142040 }
+    .name { font-weight: 700 }
+    .version { font: bold 22px Menlo, Consolas, monospace; text-anchor: middle }
+    .line { stroke-width: 4; stroke-linecap: round; fill: none }
+  </style>
+  <defs>
+    <pattern id="grid" width="16" height="16" patternUnits="userSpaceOnUse">
+      <circle cx="8" cy="8" r="1" fill="#6577aa" opacity=".25"/>
+    </pattern>
+    <circle id="commit" r="10" stroke="#192d71" stroke-width="3.5"/>
+    <path id="cross" d="M-6 0H6 M0-6V6" stroke="#8692ae" stroke-width="1.5"/>
+    <g id="slide" stroke="#192d71" stroke-width="2.5" stroke-linejoin="round">
+      <rect x="-35" y="-23" width="70" height="46" rx="4" fill="#fff"/>
+      <path d="M-25-12H3 M-25-2H-6 M-25 6H-10" stroke-width="4"/>
+      <path d="M5 12V3 M14 12V-4 M23 12V-12" stroke-width="6" stroke="#3456f4"/>
+    </g>
+  </defs>
+
+  <rect width="800" height="320" fill="#faf9f4"/>
+  <rect width="800" height="320" fill="url(#grid)"/>
+  <use xlink:href="#cross" x="22" y="22"/>
+  <use xlink:href="#cross" x="778" y="22"/>
+  <use xlink:href="#cross" x="22" y="298"/>
+  <use xlink:href="#cross" x="778" y="298"/>
+
+  <!-- Only the coordinator advances the main deck, one copy at a time. -->
+  <path class="line" stroke="#3456f4" d="M100 80H150 M386 80H661"/>
+  <path class="line" stroke="#3456f4" d="M100 80C133 80 108 168 150 168 M386 168H452C510 168 494 80 550 80"/>
+  <path class="line" stroke="#3456f4" d="M100 80C142 80 86 256 150 256 M386 256H550C628 256 599 80 661 80"/>
+  <path class="line" stroke="#3456f4" d="M661 80H729"/>
+  <use xlink:href="#slide" x="52" y="80"/>
+  <g fill="#fff">
+    <use xlink:href="#commit" x="100" y="80"/>
+    <use xlink:href="#commit" x="410" y="80"/>
+    <use xlink:href="#commit" x="410" y="168"/>
+    <use xlink:href="#commit" x="410" y="256"/>
+    <use xlink:href="#commit" x="550" y="80"/>
+  </g>
+  <use xlink:href="#commit" x="661" y="80" fill="#ff662f"/>
+  <use xlink:href="#slide" x="735" y="90"/>
+  <use xlink:href="#slide" x="740" y="85"/>
+  <use xlink:href="#slide" x="745" y="80"/>
+  <g class="labels">
+    <text class="version" x="100" y="45">v1</text>
+    <text class="version" x="410" y="45">v2</text>
+    <text class="version" x="550" y="45">v3</text>
+    <text class="version" x="661" y="45">v4</text>
+    <text x="167" y="87" class="name">Codex</text>
+    <text x="167" y="175" class="name">Claude</text>
+    <text x="167" y="263" class="name">Gemini</text>
+    <text x="263" y="87">Overview</text>
+    <text x="263" y="175">Demo</text>
+    <text x="263" y="263">Timeline</text>
+  </g>
+</svg>
