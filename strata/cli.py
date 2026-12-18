@@ -8,9 +8,10 @@ import subprocess
 import sys
 from datetime import datetime, timezone
 
-from . import semantic
+from . import cache, opc, semantic
 from .document import Document, Session, public
 from .opc import StrataError
+from .store import History
 from .watch import Watcher
 
 
@@ -63,7 +64,11 @@ def cmd_status(args) -> int:
 
 def cmd_log(args) -> int:
     log = Document(args.file).log()
-    _emit(args, log, "\n".join(_line(c) for c in log) or "no versions recorded yet")
+    lines = []
+    for c in log:
+        lines.append(_line(c))
+        lines += ["     ↳ their " + _line(m) for m in c.get("merged_versions", [])]
+    _emit(args, log, "\n".join(lines) or "no versions recorded yet")
     return 0
 
 
@@ -120,6 +125,61 @@ def cmd_restore(args) -> int:
     return 0
 
 
+def cmd_undo(args) -> int:
+    doc = Document(args.file)
+    c = doc.undo(args.author)
+    if c is None:
+        _emit(args, {"undone": False}, "nothing to undo")
+        return 0
+    doc.save(force=args.force)
+    _emit(args, {"undone": True, "commit": public(c)}, _line(public(c)) + "\n(run undo again to redo)")
+    return 0
+
+
+def _conflict_lines(conflicts: list) -> list[str]:
+    lines = []
+    for i, c in enumerate(conflicts, 1):
+        lines.append(f"  {i}. {c['where']}: {c['problem']}")
+        for side in ("mine", "theirs"):
+            if c[side]:
+                text = " / ".join(c[side])
+                lines.append(f"       {side + ':':<8}{text[:110] + ('…' if len(text) > 110 else '')}")
+    return lines
+
+
+def cmd_merge(args) -> int:
+    doc = Document(args.file)
+    r = doc.merge(args.other, keep=args.keep, author=args.author)
+    me, them = os.path.basename(args.file), r["from"]
+    if r["result"] == "conflicts":
+        n = len(r["conflicts"])
+        text = "\n".join([f"Not merged: {n} conflict{'s' if n > 1 else ''}. Both copies changed the same thing.",
+                          *_conflict_lines(r["conflicts"]), "",
+                          "Choose what to keep, then run the merge again with one of:",
+                          f"  --keep mine     keep your version of {'each' if n > 1 else 'it'}",
+                          f"  --keep theirs   keep the version in {them}",
+                          "  --keep both     keep both (slides side by side; paragraphs one after the other)",
+                          f"Nothing was written. {me} and {them} are unchanged."])
+        _emit(args, r, text)
+        return 3
+    if r["result"] == "up-to-date":
+        _emit(args, r, f"{me} already has everything in {them}")
+        return 0
+    doc.save(force=args.force)
+    if r["result"] == "fast-forward":
+        text = f"{me} had no changes of its own, so it now matches {them}: {r['summary']}"
+    else:
+        text = (f"Merged {them} into {me} as {r['commit']['version']}: {r['summary']}"
+                f" ({r['versions_added']} of their version{'s' if r['versions_added'] != 1 else ''} added to the history)")
+        if r["conflicts"]:
+            text += f"\nSettled {len(r['conflicts'])} conflict(s) by keeping {r['kept']}:\n" + "\n".join(_conflict_lines(r["conflicts"]))
+    for note in r["notes"]:
+        text += f"\nnote: {note}"
+    text += f"\n{them} was not changed. To give them the merged result, send {me}."
+    _emit(args, r, text)
+    return 0
+
+
 def cmd_strip(args) -> int:
     if not args.output and not args.in_place:
         raise StrataError("give -o OUTPUT for a clean copy, or --in-place to delete this file's history for good")
@@ -128,6 +188,37 @@ def cmd_strip(args) -> int:
     doc.export(None, out)
     _emit(args, {"written": out, "versions_removed": len(doc.history.chain()) if out == args.file else 0},
           f"wrote {out} with no history inside")
+    return 0
+
+
+def cmd_compact(args) -> int:
+    def stamp(path):
+        st = os.stat(path)
+        return st.st_ino, st.st_size, st.st_mtime_ns
+
+    original = stamp(args.file) if os.path.isfile(args.file) else None
+    doc = Document(args.file)
+    if not doc.tracked:
+        raise StrataError("no embedded history to compact")
+    out = args.output or args.file
+    if args.output and os.path.lexists(out):
+        raise StrataError("choose a new output path for the compact copy")
+    if opc.lock_file(out):
+        raise StrataError(f"{out} is open in another app; close it first")
+    before = os.path.getsize(args.file)
+    pack = doc.history.to_pack()
+    check = History.from_pack(pack)
+    if check.head != doc.history.head or check.commits != doc.history.commits or check.verify():
+        raise StrataError("compaction verification failed; nothing written")
+    count = len(check.chain())
+    parts = opc.embed(doc.clean, pack, count)
+    if (args.output and os.path.lexists(out)) or (not args.output and stamp(out) != original):
+        raise StrataError("destination changed while compacting; nothing written")
+    opc.write_package(out, parts)
+    cache.write_backup(out, pack)
+    after = os.path.getsize(out)
+    _emit(args, {"written": out, "versions": count, "before_bytes": before, "after_bytes": after},
+          f"{out}: {_size(before)} → {_size(after)}, kept {count} versions")
     return 0
 
 
@@ -174,8 +265,8 @@ def build_parser() -> argparse.ArgumentParser:
     p = argparse.ArgumentParser(prog="strata", description="Version history that lives inside .pptx and .docx files.")
     sub = p.add_subparsers(dest="cmd", required=True)
 
-    def add(name, fn, help, file=True, write=False):
-        sp = sub.add_parser(name, help=help, description=help)
+    def add(name, fn, help, file=True, write=False, aliases=()):
+        sp = sub.add_parser(name, help=help, description=help, aliases=list(aliases))
         sp.set_defaults(fn=fn)
         sp.add_argument("--json", action="store_true", help="print JSON")
         if file:
@@ -186,8 +277,8 @@ def build_parser() -> argparse.ArgumentParser:
         return sp
 
     add("status", cmd_status, "Is the file tracked, and does it hold unrecorded changes?")
-    add("log", cmd_log, "List versions, newest first.")
-    sp = add("commit", cmd_commit, "Record the file as it is now.", write=True)
+    add("log", cmd_log, "List versions, newest first.", aliases=["history"])
+    sp = add("commit", cmd_commit, "Record the file as it is now.", write=True, aliases=["save"])
     sp.add_argument("-m", "--message", help="what changed (default: a summary written from the diff)")
     add("capture", cmd_capture, "Record unrecorded edits as an automatic version, credited to whoever last saved.", write=True)
     sp = add("diff", cmd_diff, "What changed, by slide or paragraph. Default: latest version vs the file now.")
@@ -201,9 +292,16 @@ def build_parser() -> argparse.ArgumentParser:
     sp.add_argument("--with-history", action="store_true", help="keep the full history in the exported file")
     sp = add("restore", cmd_restore, "Bring an old version back as a new version. Nothing is lost.", write=True)
     sp.add_argument("rev")
+    add("undo", cmd_undo, "Undo the latest change, recorded or not. Run again to redo.", write=True)
+    sp = add("merge", cmd_merge, "Bring another copy's changes into this file.", write=True)
+    sp.add_argument("other", help="the other copy, e.g. the file a colleague sent back")
+    sp.add_argument("--keep", choices=["mine", "theirs", "both"],
+                    help="how to settle conflicts (default: stop and list them, writing nothing)")
     sp = add("strip", cmd_strip, "Write a copy with no history inside, for sending out.")
     sp.add_argument("-o", "--output")
     sp.add_argument("--in-place", action="store_true")
+    sp = add("compact", cmd_compact, "Repack history as byte deltas, keeping every version.")
+    sp.add_argument("-o", "--output", help="write a new file instead of updating in place")
     sp = add("prune", cmd_prune, "Forget all but the newest N versions.", write=True)
     sp.add_argument("--keep", type=int, required=True)
     add("verify", cmd_verify, "Check that every stored version is intact.")
@@ -217,8 +315,27 @@ def build_parser() -> argparse.ArgumentParser:
     return p
 
 
+QUICK = """strata: version history inside .pptx and .docx files
+
+  strata status FILE            what's recorded, and any unrecorded edits
+  strata log FILE               every version, newest first
+  strata diff FILE [v2] [v5]    what changed, by slide or paragraph
+  strata undo FILE              undo the latest change (run again to redo)
+  strata restore FILE v3        bring back an old version, as a new version
+  strata commit FILE -m "..."   record the file now, with a message
+  strata merge FILE OTHER       bring in the changes from another copy
+
+Agents: add --json to any command, and wrap edits with
+  strata run FILE --author agent:NAME -- <command that edits FILE>
+
+All commands: strata --help"""
+
+
 def main(argv=None) -> int:
     argv = list(sys.argv[1:] if argv is None else argv)
+    if not argv:
+        print(QUICK)
+        return 0
     command = []
     if "--" in argv:  # everything after -- is the command for `strata run`
         cut = argv.index("--")

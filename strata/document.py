@@ -96,7 +96,14 @@ class Document:
         }
 
     def log(self) -> list[dict]:
-        return [public(c) for c in self.history.chain()]
+        out = []
+        for c in self.history.chain():
+            entry = public(c)
+            side = self.history.side(c)
+            if side:  # a merge: the versions it brought in from the other copy
+                entry["merged_versions"] = [public(x) for x in side]
+            out.append(entry)
+        return out
 
     def diff(self, a: Optional[str] = None, b: Optional[str] = None) -> dict:
         """Diff two versions. Defaults: `a` is HEAD, `b` is the file as it is now."""
@@ -161,6 +168,76 @@ class Document:
         self.clean = self.history.materialize(target)
         return self._record(self.clean, author=author or default_author(),
                             message=f"Restore v{target['seq']}", auto=False, kind="restore")
+
+    def undo(self, author: Optional[str] = None) -> Optional[dict]:
+        """Put the file back the way it was before the latest change, recorded or
+        not, as a new version. Running it again redoes the change."""
+        self.capture()
+        chain = self.history.chain()
+        if len(chain) < 2:
+            raise StrataError("nothing to undo: this file has only one version")
+        target = chain[1]
+        self.clean = self.history.materialize(target)
+        return self._record(self.clean, author=author or default_author(),
+                            message=f"Undo: back to v{target['seq']}", auto=False, kind="restore")
+
+    def merge(self, other, keep: Optional[str] = None, author: Optional[str] = None) -> dict:
+        """Bring in the changes from another copy of this document.
+
+        The two copies' shared history says where they went apart, so each side's
+        changes since then are combined: slide by slide in a deck, paragraph by
+        paragraph in a Word file. `other` is not changed.
+
+        Returns a dict whose "result" is "merged", "fast-forward" (this copy had
+        no changes of its own, so it simply takes theirs), "up-to-date", or
+        "conflicts" (both changed the same thing; nothing was applied: call again
+        with keep="mine", "theirs" or "both"). Call save() afterwards to write.
+        """
+        from . import merging
+
+        theirs = other if isinstance(other, Document) else Document(other)
+        name = os.path.basename(theirs.path)
+        if not self.history.commits or not theirs.history.commits:
+            missing = name if self.history.commits else os.path.basename(self.path)
+            raise StrataError(f"{missing} has no Strata history, so there is no shared starting point. "
+                              "Merging works on copies of the same tracked file.")
+        self.capture()
+        theirs.capture()  # their unsaved-to-history edits, credited to whoever last saved; their file is not written
+        mine, other_h = self.history, theirs.history
+        if other_h.head in mine.ancestors():
+            return {"result": "up-to-date", "from": name, "conflicts": [], "notes": []}
+        base_id = mine.common_base(other_h)
+        if base_id is None:
+            raise StrataError(f"{name} shares no versions with this file, so they can't be merged "
+                              "(they started as different files, or old versions were pruned)")
+        base = mine.commits[base_id]
+        before = self._snap("HEAD")
+        if mine.head in other_h.ancestors():
+            added = mine.adopt(other_h)
+            mine.head = other_h.head
+            self.clean = dict(theirs.clean)
+            self._unsaved = True
+            return {"result": "fast-forward", "from": name, "base": f"v{base['seq']}", "versions_added": len(added),
+                    "summary": semantic.diff(before, self._working())["summary"],
+                    "commit": public(self.head), "conflicts": [], "notes": []}
+        parts, conflicts, notes = merging.merge(mine.materialize(base), self.clean, theirs.clean, keep)
+        out = {"from": name, "base": f"v{base['seq']}", "conflicts": conflicts, "notes": notes, "kept": keep}
+        if conflicts and keep is None:
+            out["result"] = "conflicts"
+            return out
+        added = mine.adopt(other_h)
+        summary = semantic.diff(before, self._working(parts))["summary"]
+        c = mine.record(parts, author=author or default_author(), message=f"Merge {name}: {summary}",
+                        kind="merge", force=True)
+        c["merged"] = other_h.head
+        self.clean = parts
+        self._unsaved = True
+        out.update(result="merged", versions_added=len(added), summary=summary, commit=public(c))
+        return out
+
+    @property
+    def unsaved(self) -> bool:
+        return self._unsaved
 
     def prune(self, keep: int) -> int:
         n = self.history.prune(keep)

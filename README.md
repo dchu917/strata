@@ -22,6 +22,34 @@ Slide 3 “Team”: modified
   + Hired a CFO
 ```
 
+## Quick start
+
+```bash
+strata status deck.pptx           # is it tracked; anything unrecorded?
+strata log deck.pptx              # every version, newest first
+strata diff deck.pptx             # what changed since the last version
+strata undo deck.pptx             # undo the latest change (run again to redo)
+strata restore deck.pptx v3       # bring back an old version, as a new version
+strata merge deck.pptx bob.pptx   # bring in the changes from Bob's copy
+```
+
+You never have to commit: edits made in PowerPoint or Word become versions the next time
+anything touches the file. Run `strata` with no arguments for this list.
+
+## For agents
+
+Every command takes `--json`. Wrap an edit so it becomes one version credited to you, with
+the user's own unrecorded edits kept as a separate version first:
+
+```bash
+strata run deck.pptx --author agent:claude -m "Tighten slide 3" -- python edit.py deck.pptx
+```
+
+Read before editing with `strata status FILE --json` (if `open_in_app` is true, ask the user
+to close the file). Undo your own change with `strata undo FILE`. In Python:
+`with strata.session(path, author="agent:claude"): ...`. A Claude skill with these rules is in
+[skill/strata/SKILL.md](skill/strata/SKILL.md).
+
 ## Install
 
 ```bash
@@ -45,7 +73,9 @@ For development: `uv venv && uv pip install -e ".[dev]" && .venv/bin/pytest`.
 |---|---|
 | `strata/opc.py` | Reads and writes the Office package; adds and removes the history part |
 | `strata/store.py` | The history: content-addressed objects, commits, prune, verify |
+| `strata/delta.py` | Byte differences between revisions of a part |
 | `strata/semantic.py` | Slide- and paragraph-level diffs and auto-written messages |
+| `strata/merging.py` | Three-way merge of two copies: by slide and shape, or by paragraph |
 | `strata/document.py` | `Document` and `Session`, the main API |
 | `strata/watch.py` | The save watcher |
 | `strata/cache.py` | The per-machine safety copy of each history |
@@ -77,9 +107,12 @@ state as a new version, so a restore can itself be undone.
 | `strata capture FILE` | Record unrecorded edits as an automatic version |
 | `strata run FILE -- CMD…` | Run an editing command and record its result |
 | `strata restore FILE REV` | Bring a version back as a new version |
+| `strata undo FILE` | Undo the latest change, recorded or not; run again to redo |
+| `strata merge FILE OTHER [--keep mine\|theirs\|both]` | Bring another copy's changes into FILE |
 | `strata export FILE REV -o OUT` | Write one version to a new file, with no history inside |
 | `strata strip FILE -o OUT` | A copy with no history, for sending out |
 | `strata prune FILE --keep N` | Forget all but the newest N versions |
+| `strata compact FILE [-o OUT]` | Repack an existing history with byte deltas and keep every version |
 | `strata verify FILE` | Check every stored version against its hash |
 | `strata watch PATH…` | Record a version on every save |
 
@@ -103,13 +136,66 @@ doc.diff("v1", "v2")       # structured diff
 doc.text("v1")             # text of an old version
 ```
 
+## Working with other people
+
+Send someone a tracked file; they edit their copy (in PowerPoint, Word, or with an agent) and
+send it back. Then:
+
+```bash
+strata merge deck.pptx deck-from-bob.pptx
+```
+
+Strata knows from the two histories where the copies went apart, and combines both sides'
+changes since then:
+
+| Both of you... | Result |
+|---|---|
+| edited different slides, or different shapes on one slide | Both edits kept |
+| edited different paragraphs of a Word file | Both edits kept |
+| added slides | All kept, each where its author put it (yours first at the same spot) |
+| one deleted a slide, the other didn't touch it | Deleted |
+| changed the same shape or paragraph differently | A **conflict**: nothing is written until you choose |
+
+On a conflict Strata lists what each side wrote and stops. Run it again with `--keep mine`,
+`--keep theirs`, or `--keep both` (both slides side by side, or both versions of the
+paragraphs, yours first). Bob's file is never changed; send him the merged file, and when he
+runs `strata merge deck-from-bob.pptx deck.pptx` his copy simply catches up. His versions
+show in `strata log` under the merge, and any of them can be restored by id.
+
+Merging needs both copies to carry the history, so share the tracked file itself, not a
+`strip`ped copy.
+
+## Compact history
+
+Word documents and PowerPoint decks use compact history by default. Strata
+stores unchanged parts once. During normal writes, it copies unchanged
+byte ranges from earlier parts and stores the new bytes. It saves a full part
+when a patch would save too little space or make the chain too long.
+
+To compact an older tracked file and keep the original, create a separate copy.
+
+```bash
+strata compact deck.pptx -o compact.pptx
+strata verify compact.pptx
+strata compact report.docx -o compact.docx
+strata verify compact.docx
+```
+
+Without `-o`, compact updates a closed file in place. It verifies the repacked
+history before writing. All version numbers and commit IDs stay the same.
+Files with byte deltas use format 2. This reader opens both formats. Older
+format-1 readers cannot read a format-2 history. The visible Office document
+remains independent of those deltas.
+
 ## What has been tested
 
 | Check | Result |
 |---|---|
-| 20 automated tests (pptx and docx; commit, diff, restore, sessions, watcher, prune, strip) | Pass |
+| Automated tests for PPTX and DOCX, including compaction, restore, pruning and damaged patches | Pass |
 | Copies of 5 real decks from this Mac, up to 9.4 MB and 743 parts | Removing the history gives back the original bytes; history verifies |
 | python-pptx and python-docx edit a tracked file | History kept |
+| Merge tests: different slides, same slide different shapes, conflicts with each `--keep`, slides added both sides, deletes, pictures, Word paragraphs, fast-forward and merging back | Pass |
+| Merge two edited copies of a real 20-slide deck from this Mac | All four edits and the added slide kept; history verifies; LibreOffice renders all 21 slides; PowerPoint opens it with no repair prompt |
 | PowerPoint and Word (Mac) open a tracked file | Open cleanly, no repair prompt |
 | PowerPoint and Word **save** a tracked file | **Not tested yet.** Custom XML parts are the documented way to carry extra data through Office saves, but it needs one check on an activated copy of Office (see below). |
 | LibreOffice Writer saves a tracked .docx | History kept |

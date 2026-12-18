@@ -2,10 +2,11 @@
 
 The pack is itself a ZIP file:
 
-    strata.json        {"format": 1, "head": "<commit id>"}
+    strata.json        {"format": 1 or 2, "head": "<commit id>"}
     commits.json       list of commits, oldest first, trees stored as deltas
     canon.json         {object id: canonical hash} for XML objects
     objects/<sha256>   the raw bytes of one part at one point in time
+    deltas/<sha256>    a base digest and a copy/literal patch (format 2)
 """
 from __future__ import annotations
 
@@ -14,13 +15,16 @@ import io
 import json
 import re
 import zipfile
+import zlib
+from collections import OrderedDict
 from datetime import datetime, timezone
 from typing import Optional
 from xml.etree import ElementTree as ET
 
+from . import delta
 from .opc import StrataError
 
-FORMAT = 1
+FORMAT = 2
 
 # Parts an app rewrites on every save even when the content did not change.
 # They are stored in every version, but a change to them alone is not a new version.
@@ -70,6 +74,10 @@ class History:
         self.canon: dict[str, str] = {}
         self._new: dict[str, bytes] = {}
         self._zip: Optional[zipfile.ZipFile] = None
+        self._decoded: OrderedDict[str, tuple[bytes, int]] = OrderedDict()
+        self._decoded_size = 0
+        self._format = 1
+        self._names: set[str] = set()
 
     # ------------------------------------------------------------- load / save
 
@@ -78,6 +86,7 @@ class History:
         h = cls()
         try:
             h._zip = zipfile.ZipFile(io.BytesIO(data))
+            h._names = set(h._zip.namelist())
             meta = json.loads(h._zip.read("strata.json"))
             stored = json.loads(h._zip.read("commits.json"))
             h.canon = json.loads(h._zip.read("canon.json"))
@@ -85,6 +94,7 @@ class History:
             raise StrataError(f"the embedded history is damaged ({e})") from e
         if meta.get("format", 0) > FORMAT:
             raise StrataError(f"history format {meta['format']} is newer than this version of strata")
+        h._format = meta.get("format", 1)
         for c in stored:
             c = dict(c)
             delta = c.pop("delta", None)
@@ -100,12 +110,12 @@ class History:
 
     def to_pack(self) -> bytes:
         ordered = sorted(self.commits.values(), key=lambda c: c["seq"])
-        used: dict[str, str] = {}
+        used: dict[str, tuple[str, Optional[str]]] = {}
         stored = []
         for c in ordered:
-            for p, o in c["tree"].items():
-                used.setdefault(o, p)
             parent = self.commits.get(c.get("parent") or "")
+            for p, o in c["tree"].items():
+                used.setdefault(o, (p, parent["tree"].get(p) if parent else None))
             if parent is None:
                 stored.append(c)
                 continue
@@ -118,24 +128,79 @@ class History:
             stored.append(out)
         buf = io.BytesIO()
         with zipfile.ZipFile(buf, "w", zipfile.ZIP_DEFLATED, compresslevel=9) as z:
-            z.writestr("strata.json", json.dumps({"format": FORMAT, "head": self.head}))
             z.writestr("commits.json", json.dumps(stored))
             z.writestr("canon.json", json.dumps({o: c for o, c in self.canon.items() if o in used}))
-            for oid, path in used.items():
+            depths: dict[str, int] = {}
+            for oid, (path, base) in used.items():
+                data = self.get(oid)
+                if sha256(data) != oid:
+                    raise StrataError(f"cannot repack damaged object {oid[:10]}")
+                # Only reference earlier retained objects. In particular the
+                # first surviving revision after pruning is self-contained.
+                if base is not None and base in depths and depths[base] < delta.MAX_DEPTH:
+                    patch = self._patch_for(oid, base, data)
+                    if patch is not None:
+                        z.writestr("deltas/" + oid, bytes.fromhex(base) + patch)
+                        depths[oid] = depths[base] + 1
+                        continue
                 kind = zipfile.ZIP_STORED if path.lower().endswith(_STORED_EXT) else zipfile.ZIP_DEFLATED
-                z.writestr("objects/" + oid, self.get(oid), compress_type=kind)
+                z.writestr("objects/" + oid, data, compress_type=kind)
+                depths[oid] = 0
+            version = 2 if any(depths.values()) else 1
+            z.writestr("strata.json", json.dumps({"format": version, "head": self.head}))
         return buf.getvalue()
 
     # ----------------------------------------------------------------- objects
 
+    def has(self, oid: str) -> bool:
+        return oid in self._new or "objects/" + oid in self._names or "deltas/" + oid in self._names
+
+    def _patch_for(self, oid: str, base: str, data: bytes) -> Optional[bytes]:
+        # Reuse verified patches on subsequent saves, unless pruning or merging
+        # changed their base. Previously rejected full objects stay full.
+        if self._format == 2 and self._zip is not None and oid not in self._new:
+            if "objects/" + oid in self._names:
+                return None
+            raw = self._zip.read("deltas/" + oid)
+            if raw[:32].hex() == base:
+                return raw[32:]
+        return delta.make(self.get(base), data)
+
     def get(self, oid: str) -> bytes:
+        return self._read(oid, 0)[0]
+
+    def _read(self, oid: str, depth: int) -> tuple[bytes, int]:
+        """Return the part and distance to its full base, even on cache hits."""
+        if depth > delta.MAX_DEPTH:
+            raise StrataError("history delta chain too deep or cyclic")
         if oid in self._new:
-            return self._new[oid]
+            return self._new[oid], 0
+        if oid in self._decoded:
+            if depth + self._decoded[oid][1] > delta.MAX_DEPTH:
+                raise StrataError("history delta chain too deep")
+            self._decoded.move_to_end(oid)
+            return self._decoded[oid]
         if self._zip is not None:
             try:
-                return self._zip.read("objects/" + oid)
+                if "objects/" + oid in self._names:
+                    return self._zip.read("objects/" + oid), 0
+                entry = self._zip.getinfo("deltas/" + oid)
+                if not 32 < entry.file_size <= delta.MAX_SIZE + 32:
+                    raise StrataError("invalid history delta size")
+                raw = self._zip.read(entry)
+                base, distance = self._read(raw[:32].hex(), depth + 1)
+                data = delta.apply(base, raw[32:])
+                if sha256(data) != oid:
+                    raise StrataError(f"history delta {oid[:10]} does not match its hash")
+                self._decoded[oid] = data, distance + 1
+                self._decoded_size += len(data)
+                while self._decoded_size > 8 * 1024 * 1024:
+                    self._decoded_size -= len(self._decoded.popitem(last=False)[1][0])
+                return data, distance + 1
             except KeyError:
                 pass
+            except (zipfile.BadZipFile, zlib.error, EOFError) as e:
+                raise StrataError(f"history object {oid[:10]} is damaged") from e
         raise StrataError(f"history is missing object {oid[:10]}")
 
     def _canon_of(self, oid: str, path: str) -> str:
@@ -192,6 +257,58 @@ class History:
     def contains(self, cid: Optional[str]) -> bool:
         return cid is None or any(c["id"] == cid for c in self.chain())
 
+    # ----------------------------------------------------------------- merging
+
+    def ancestors(self, start: Optional[str] = None) -> list[str]:
+        """Every commit reachable from `start` (default HEAD), nearest first,
+        following both the parent and, for merges, the merged-in line."""
+        seen: dict[str, None] = {}
+        queue = [start or self.head]
+        while queue:
+            cid = queue.pop(0)
+            if not cid or cid in seen or cid not in self.commits:
+                continue
+            seen[cid] = None
+            c = self.commits[cid]
+            queue += [c.get("parent"), c.get("merged")]
+        return list(seen)
+
+    def common_base(self, other: "History") -> Optional[str]:
+        """The newest version both histories share: where two copies went apart."""
+        mine = set(self.ancestors())
+        for cid in other.ancestors():
+            if cid in mine:
+                return cid
+        return None
+
+    def adopt(self, other: "History") -> list[dict]:
+        """Copy in the commits (and their objects) that `other` has and this one lacks."""
+        added = []
+        for cid in reversed(other.ancestors()):
+            if cid in self.commits:
+                continue
+            c = dict(other.commits[cid])
+            c["tree"] = dict(c["tree"])
+            for oid in c["tree"].values():
+                if not self.has(oid):
+                    self._new[oid] = other.get(oid)
+                if oid in other.canon:
+                    self.canon.setdefault(oid, other.canon[oid])
+            self.commits[cid] = c
+            added.append(c)
+        return added
+
+    def side(self, commit: dict) -> list[dict]:
+        """For a merge commit: the versions it brought in from the other copy, newest first."""
+        if not commit.get("merged"):
+            return []
+        mainline = set(self.ancestors(commit.get("parent")))
+        out, cid = [], commit["merged"]
+        while cid and cid in self.commits and cid not in mainline:
+            out.append(self.commits[cid])
+            cid = self.commits[cid].get("parent")
+        return out
+
     def resolve(self, rev: str) -> dict:
         chain = self.chain()
         if not chain:
@@ -209,9 +326,11 @@ class History:
                 if c["seq"] == int(m.group(1)):
                     return c
             raise StrataError(f"no version v{int(m.group(1))} (have v{chain[-1]['seq']} to v{chain[0]['seq']})")
-        hits = [c for c in chain if c["id"].startswith(rev.lower())] if len(rev) >= 4 else []
+        hits = [c for c in self.commits.values() if c["id"].startswith(rev.lower())] if len(rev) >= 4 else []
         if len(hits) == 1:
             return hits[0]
+        if len(hits) > 1:
+            raise StrataError(f"'{rev}' matches {len(hits)} versions; give more of the id")
         raise StrataError(f"unknown version '{rev}' (use v3, HEAD, HEAD~1 or a commit id prefix)")
 
     def materialize(self, commit: dict) -> dict[str, bytes]:
@@ -244,6 +363,6 @@ class History:
                 try:
                     if sha256(self.get(oid)) != oid:
                         problems.append(f"v{c['seq']} {path}: stored bytes do not match their hash")
-                except StrataError:
-                    problems.append(f"v{c['seq']} {path}: object is missing")
+                except StrataError as e:
+                    problems.append(f"v{c['seq']} {path}: {e}")
         return problems

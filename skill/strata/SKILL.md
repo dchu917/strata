@@ -1,69 +1,64 @@
 ---
 name: strata
-description: Use whenever you edit, review or roll back a .pptx or .docx file. Strata keeps version history inside the file itself, so your edits are recorded as attributed versions, the user's own edits stay separate from yours, and anything can be undone. Also use to answer "what changed in this deck/doc" or "bring back the old version".
+description: Use whenever you edit, review, undo or merge a .pptx or .docx file. Strata keeps version history inside the file itself, so your edits are recorded as attributed versions, the user's own edits stay separate from yours, anything can be undone, and two people's copies can be merged. Also use to answer "what changed in this deck/doc", "bring back the old version" or "combine my copy with theirs".
 ---
 
 # Strata: version history inside .pptx and .docx
 
-The `strata` CLI reads and writes history stored in the document itself. Every command
-takes `--json`. Versions are named `v3`, `HEAD`, `HEAD~1`.
+Use the `strata` command. Add `--json` to any command for machine-readable output.
+Versions are named `v3`, `HEAD`, `HEAD~1`, or by commit id.
 
-## Before you edit a document
+## The four things you will do
+
+**1. Check before editing**
 
 ```bash
 strata status FILE --json
 ```
 
-If `unrecorded_changes` is true, the user edited the file since the last version. You do
-not need to do anything about it: `strata run` records their edits as their own version
-before yours. Read `strata diff FILE` if you want to know what they changed.
+- `open_in_app: true`: the user has the file open. Do not edit it; ask them to close it.
+- `unrecorded_changes: true`: the user edited it since the last version. Nothing to do:
+  step 2 records their edits as their own version before yours.
 
-If `open_in_app` is true, the user has the file open. Do not edit it; ask them to close it.
-
-## Editing
-
-Wrap whatever makes the edit, so it becomes one version credited to you:
+**2. Edit, wrapped, so the edit becomes one version credited to you**
 
 ```bash
-strata run FILE --author agent:claude -m "Tighten the market slide" -- python edit_deck.py FILE
+strata run FILE --author agent:claude -m "Tighten the market slide" -- python edit.py FILE
 ```
 
-Leave out `-m` and the message is written from the diff. In Python:
+Or in Python: `with strata.session(path, author="agent:claude", message="..."): ...` and edit
+`path` with python-pptx, python-docx or anything else inside the block. If you already edited
+without wrapping: `strata commit FILE --author agent:claude -m "..."`.
 
-```python
-import strata
-with strata.session(path, author="agent:claude", message="Tighten the market slide") as s:
-    ...  # edit s.path with python-pptx, python-docx, or anything else
-```
-
-If you already edited the file without wrapping, run `strata commit FILE --author agent:claude -m "..."`.
-
-## Looking at history
+**3. Look and undo**
 
 | Need | Command |
 |---|---|
-| List versions | `strata log FILE --json` |
-| What changed between two versions | `strata diff FILE v2 v5 --json` |
-| What changed since the last version | `strata diff FILE --json` |
-| Read an old version's text without restoring it | `strata show FILE v2` |
-| Get an old version as a separate file | `strata export FILE v2 -o old.pptx` |
+| Versions, newest first | `strata log FILE --json` |
+| What changed since the last version / between two | `strata diff FILE --json` / `strata diff FILE v2 v5 --json` |
+| An old version's text, without restoring | `strata show FILE v2` |
+| Undo the latest change (again to redo) | `strata undo FILE --author agent:claude` |
+| Bring back a specific version | `strata restore FILE v2 --author agent:claude` |
 
-## Undoing
+Undo and restore add a new version; nothing is ever deleted.
 
-```bash
-strata restore FILE v2 --author agent:claude
-```
-
-This adds a new version with v2's content. Nothing is deleted, so a restore can be undone
-by restoring the version before it.
-
-## Sending a file to someone else
-
-Old versions travel inside the file, including deleted slides and earlier wording. Before a
-file leaves the user's hands, make a clean copy and send that:
+**4. Merge someone else's copy**
 
 ```bash
-strata strip FILE -o FILE-to-send.pptx
+strata merge FILE OTHER --json
 ```
 
-Do not run `strip --in-place` or `prune` unless the user asks: both delete history for good.
+`result` is `merged`, `fast-forward` (FILE just catches up), `up-to-date`, or `conflicts`
+(exit code 3, nothing written). On conflicts, show the user each conflict's `where`, `mine`
+and `theirs`, and ask which to keep. Then run again with `--keep mine`, `--keep theirs` or
+`--keep both`. Do not choose for them unless they told you to. OTHER is never changed.
+
+## Rules
+
+- Sending a file out: old versions (deleted slides, earlier wording) travel inside it. Make
+  a clean copy and send that: `strata strip FILE -o FILE-to-send.pptx`. But to merge later,
+  the other person needs the tracked file itself.
+- Do not run `strip --in-place` or `prune` unless the user asks: both delete history for good.
+- Large histories: `strata compact FILE -o compact.pptx`, then `strata verify compact.pptx`,
+  keeps every version but stores them as byte deltas (history format 2; older Strata
+  readers cannot open format 2). Normal writes already use deltas when they save space.

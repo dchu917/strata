@@ -1,4 +1,4 @@
-# Strata history format, version 1
+# Strata history formats 1 and 2
 
 A Strata document is an ordinary Office Open XML package (`.pptx`, `.docx`) with one
 additional custom XML part that holds the document's version history. Any app that reads
@@ -33,7 +33,9 @@ The history part:
 
 ## 2. The pack
 
-The pack is a ZIP file with four kinds of entry:
+The pack is a ZIP file. The XML wrapper and `strata.json` have the same format
+number. Both formats use the same XML namespace so older readers can find the
+history and reject an unsupported pack version.
 
 | Entry | Content |
 |---|---|
@@ -41,6 +43,7 @@ The pack is a ZIP file with four kinds of entry:
 | `commits.json` | JSON array of commits, oldest first |
 | `canon.json` | `{object id: canonical hash}`, a cache for XML objects |
 | `objects/<id>` | The bytes of one package part at one point in time; `<id>` is their SHA-256 in hex |
+| `deltas/<id>` | Format 2 only. A patch whose reconstructed part has SHA-256 `<id>` |
 
 A commit:
 
@@ -56,13 +59,17 @@ A commit:
 - `seq` is the version number shown to people (`v3`). It never changes, including after a prune.
 - `author` is free text; the convention is `user:<name>` or `agent:<name>`.
 - `auto` is true when the message was generated from the diff.
-- `kind` is one of `init`, `commit`, `session`, `external`, `autosave`, `restore`.
+- `kind` is one of `init`, `commit`, `session`, `external`, `autosave`, `restore`, `merge`.
+- A `merge` commit also has `merged`: the id of the other copy's newest commit (section 8).
 - A commit whose parent is present stores `delta` instead of `tree`:
   `{"set": {path: object id}, "del": [path]}`, applied to the parent's tree.
 - The oldest commit kept after a prune has `parent: null`, a full `tree`, and `pruned: <count dropped>`.
 - `id` is an opaque identifier. Integrity comes from object ids, which are content hashes.
 
-History is linear in format 1: each commit has at most one parent and `head` names the newest.
+`parent` links form the main line, and `head` names its newest commit. Versions named
+`vN` are looked up on the main line only. A merge commit's `merged` link leads to the commits
+brought in from another copy; those keep their own `id` and `seq`, so they are named by id.
+A reader that ignores `merged` still sees a valid linear history.
 
 ## 3. What a tree contains
 
@@ -98,6 +105,46 @@ tool from looking like an edit to every slide.
 
 - The history is one part held in memory by the app that opens the file. Very large
   histories (hundreds of MB) will slow opening; prune before that.
-- No branches or merges.
-- Each object is stored whole. Delta compression between versions of the same slide is
-  left for a later format version.
+- Two copies can be merged (section 8), but one file holds one line of work: there are no
+  named branches inside a file.
+- Format 1 stores each distinct part whole.
+
+## 7. Format 2 byte deltas
+
+Use format 2 if the pack contains byte deltas. Commit IDs, trees, paths and
+object IDs retain their original meaning. Each object has exactly one representation,
+either a full object or a delta. The first 32 bytes of a delta are the raw SHA-256
+digest of its base object. Instructions follow until the end of the ZIP entry.
+All integers are unsigned 32-bit big-endian values.
+
+- Read one word. Its lower 31 bits give a nonzero byte count.
+- With the high bit clear, append that many literal bytes from the instruction stream.
+- With the high bit set, read one more word as a zero-based byte offset and
+  append that many bytes from the base at that offset.
+
+A delta may reference an earlier retained part, including another delta, up to
+12 edges from a full object. The instruction stream and reconstructed part each
+have an 8 MiB limit. Reject missing bases, cycles, truncated instructions, invalid
+ranges and mismatched result hashes. The limit does not apply to full objects.
+Repacking after pruning must materialize a new full base wherever the old base
+would be lost. Version metadata and the visible Office parts are unchanged.
+
+## 8. Merging two copies
+
+Copies of one tracked file share their early commits byte for byte, so a writer can tell
+where two copies went apart. To merge copy B into copy A:
+
+1. Record unrecorded state in both, as in section 5 rule 1. B's file is never written.
+2. If B's head is reachable from A's head (through `parent` and `merged`), A already has
+   everything. If A's head is reachable from B's head, A takes B's state and commits as-is
+   (a fast-forward), and A's head becomes B's head.
+3. Otherwise the base is the nearest commit reachable from both heads. The writer combines
+   each side's changes since the base and records one `merge` commit on A's main line, with
+   `merged` set to B's head, and copies into A every commit (with its objects) reachable from
+   B's head that A lacks.
+
+How changes combine is up to the writer. This implementation merges PowerPoint by slide
+(and by shape within a slide, keyed on shape id) and Word by body block (paragraph or
+table). A change made on only one side is taken; the same change on both sides is taken
+once; different changes to the same slide shape or paragraph are a conflict, which the
+user settles by keeping their version, the other version, or both.

@@ -4,8 +4,19 @@ from .opc import LockedError, StrataError
 from .watch import Watcher
 
 __version__ = "0.1.0"
-__all__ = ["Document", "Session", "session", "Watcher", "StrataError", "LockedError", "default_author", "open"]
+__all__ = ["Document", "Session", "session", "Watcher", "StrataError", "LockedError", "default_author", "open",
+           "merge"]
 
 
 def open(path) -> Document:  # noqa: A001 - mirrors the builtin on purpose
     return Document(path)
+
+
+def merge(path, other, keep=None, author=None) -> dict:
+    """Bring another copy's changes into `path` and write it, unless there are
+    conflicts and `keep` is None. See Document.merge for the result."""
+    doc = Document(path)
+    result = doc.merge(other, keep=keep, author=author)
+    if result["result"] in ("merged", "fast-forward"):
+        doc.save()
+    return result

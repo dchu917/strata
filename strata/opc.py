@@ -10,6 +10,8 @@ from __future__ import annotations
 import base64
 import hashlib
 import html
+import io
+import json
 import os
 import posixpath
 import re
@@ -238,9 +240,11 @@ def embed(clean: dict[str, bytes], pack: bytes, versions: int = 0) -> dict[str, 
     item, props = f"customXml/item{n}.xml", f"customXml/itemProps{n}.xml"
 
     digest = hashlib.sha256(pack).hexdigest()
+    with zipfile.ZipFile(io.BytesIO(pack)) as z:
+        version = json.loads(z.read("strata.json"))["format"]
     parts[item] = (
         f'<?xml version="1.0" encoding="UTF-8" standalone="yes"?>\n'
-        f'<strata xmlns="{NS}" format="1" encoding="base64/zip" sha256="{digest}" versions="{versions}"><pack>'
+        f'<strata xmlns="{NS}" format="{version}" encoding="base64/zip" sha256="{digest}" versions="{versions}"><pack>'
     ).encode() + base64.b64encode(pack) + b"</pack></strata>"
     parts[props] = (
         f'<?xml version="1.0" encoding="UTF-8" standalone="no"?>\n'
