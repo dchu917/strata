@@ -8,7 +8,7 @@
 PowerPoint as usual. With Strata, they can also compare slides, restore an earlier draft, or
 merge edits from two copies. The same commands work on Word paragraphs and Excel cells.
 
-[Quick start](#quick-start) · [Merging](#working-with-other-people) · [For agents](#for-agents) · [Commands](#commands) · [File format](SPEC.md)
+[Quick start](#quick-start) · [Set up your agent](#for-agents) · [Merging](#working-with-other-people) · [Commands](#commands) · [File format](SPEC.md)
 
 ## Quick start
 
@@ -89,25 +89,69 @@ state as a new version, so a restore can itself be undone.
 
 ## For agents
 
-Every command takes `--json`. Wrap an edit so it becomes one version credited to you, with
-the user's own unrecorded edits kept as a separate version first:
+**Paste this into your agent** to set up version history for local Office files.
 
-```bash
-strata run deck.pptx --author agent:claude -m "Tighten slide 3" -- python edit.py deck.pptx
+```text
+Set up Strata for my local Word, PowerPoint and Excel files.
+If needed, run `uv tool install git+https://github.com/dchu917/strata`.
+If you're Codex, run `strata skill --install codex`.
+If you're Claude Code, run `strata skill --install claude`.
+Read and follow the output of `strata skill`. Verify setup without
+changing my documents.
 ```
 
-Read before editing with `strata status FILE --json` (if `open_in_app` is true, ask the user
-to close the file). Undo your own change with `strata undo FILE`. In Python:
-`with strata.session(path, author="agent:claude"): ...`. From a clone, link the [agent skill](skill/strata/SKILL.md) for Claude Code.
+### Install from the terminal
+
+Run the install once, then choose the command for your agent. No clone required.
 
 ```bash
-ln -s "$PWD/skill/strata" ~/.claude/skills/strata
+uv tool install git+https://github.com/dchu917/strata
 ```
+
+| Agent | Command |
+|---|---|
+| [Codex](https://developers.openai.com/codex/skills/) | `strata skill --install codex` |
+| [Claude Code](https://code.claude.com/docs/en/skills) | `strata skill --install claude` |
+| Other agents | `strata skill` prints the [same instructions](skill/strata/SKILL.md) offline |
+
+Start a new session after installation. For a single project, run
+`strata skill --install codex --project` or `strata skill --install claude --project`
+from its root. The installer prints the destination,
+leaves existing instructions intact and can be run again to check the install.
+If your shell can't find `strata`, run `uv tool update-shell` and reopen it.
+
+For agents that read project instructions, add this line to the instructions file.
+
+```text
+Before creating or editing local .docx, .pptx or .xlsx files, run `strata skill` and follow its instructions.
+```
+
+### Wrap an edit
+
+Keep your usual authoring tool. Replace `python edit.py` below with the command
+that writes the file. Use your own agent name, such as `agent:claude` for Claude Code.
+
+```bash
+strata status deck.pptx --json
+# Stop if open_in_app is true.
+strata run deck.pptx --author agent:codex -m "Move launch to July" --json -- python edit.py deck.pptx
+strata verify deck.pptx --json
+strata status deck.pptx --json
+```
+
+`run` records pending user edits separately, then records the agent's changes.
+With `--json`, the editor's output goes to stderr so stdout contains one JSON
+result. Check the exit code, then look for `ok: true` from verify and
+`tracked: true` with `unrecorded_changes: false` from status.
+
+For a new file, use a fresh path and run `strata commit deck.pptx --author agent:codex -m "Initial draft"`
+after export. Use `strata strip deck.pptx -o share.pptx` for an external copy without history.
 
 ## Commands
 
 | Command | What it does |
 |---|---|
+| `strata skill [--install codex\|claude] [--project]` | Read the agent instructions or install the skill |
 | `strata status FILE` | Tracked or not, latest version, unrecorded changes |
 | `strata log FILE` | Versions, newest first |
 | `strata diff FILE [A] [B]` | What changed. Default: latest version vs the file now |

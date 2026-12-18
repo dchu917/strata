@@ -1,77 +1,76 @@
 ---
 name: strata
-description: Use whenever you create, edit, review, undo or merge a .pptx, .docx or .xlsx file. Strata keeps version history inside the file itself, so your edits are recorded as attributed versions, the user's own edits stay separate from yours, anything can be undone, and two people's copies can be merged. Also use to answer "what changed in this deck/doc", "bring back the old version" or "combine my copy with theirs".
+description: Track local .docx, .pptx and .xlsx deliverables when creating or editing them. Use alongside the usual Office authoring tools. Also use to compare versions, restore a draft, merge copies or remove embedded Strata history before sharing.
 ---
 
-# Strata: version history inside .pptx, .docx and .xlsx
+# Strata
 
-Use the `strata` command. Add `--json` to any command for machine-readable output.
-Versions are named `v3`, `HEAD`, `HEAD~1`, or by commit id.
+Keep the user's working history inside their Office file. Honor requests to skip
+tracking. Leave read-only inputs and temporary renders alone. If the CLI is
+missing, install it with `uv tool install git+https://github.com/dchu917/strata`
+when authorized, or report the missing tool.
 
-## The four things you will do
+Use your own identity in place of `agent:codex` (e.g. `agent:claude` for Claude Code).
+The commands below use a shell variable `file` containing the working path.
 
-**1. Check before editing**
+## Create or edit
 
-```bash
-strata status FILE --json
-```
+- **New file:** choose a fresh path. Strata caches history by path, so reusing an
+  unrelated file's name can reattach old data. After the final export, run
+  `strata commit "$file" --author agent:codex -m "Initial draft" --json`.
+- **Existing file:** first run `strata status "$file" --json`. If `open_in_app`
+  is true, wait for the user to close it. If `history_missing_from_file` is true,
+  check that the cached history belongs to this document before writing.
+  To deliver a separate revision, start with a copy at a fresh path and edit that copy.
 
-- `open_in_app: true`: the user has the file open. Do not edit it; ask them to close it.
-- `unrecorded_changes: true`: the user edited it since the last version. Nothing to do:
-  step 2 records their edits as their own version before yours.
-
-**2. Edit, wrapped, so the edit becomes one version credited to you**
-
-```bash
-strata run FILE --author agent:claude -m "Tighten the market slide" -- python edit.py FILE
-```
-
-Or in Python: `with strata.session(path, author="agent:claude", message="..."): ...` and edit
-`path` with python-pptx, python-docx or anything else inside the block. If you already edited
-without wrapping: `strata commit FILE --author agent:claude -m "..."`.
-
-**3. Look and undo**
-
-| Need | Command |
-|---|---|
-| Versions, newest first | `strata log FILE --json` |
-| What changed since the last version / between two | `strata diff FILE --json` / `strata diff FILE v2 v5 --json` |
-| An old version's text, without restoring | `strata show FILE v2` |
-| Undo the latest change (again to redo) | `strata undo FILE --author agent:claude` |
-| Bring back a specific version | `strata restore FILE v2 --author agent:claude` |
-
-Undo and restore add a new version; nothing is ever deleted.
-
-**4. Merge someone else's copy**
+Wrap the actual editing or replacement command. Substitute your own editor below.
+It must write back to the same path. Strata records earlier user changes separately
+and preserves history even when the editor rebuilds the file.
 
 ```bash
-strata merge FILE OTHER --json
+strata run "$file" --author agent:codex -m "Update launch date" --json -- python edit.py "$file"
 ```
 
-`result` is `merged`, `fast-forward` (FILE just catches up), `up-to-date`, or `conflicts`
-(exit code 3, nothing written). On conflicts, show the user each conflict's `where`, `mine`
-and `theirs`, and ask which to keep. Then run again with `--keep mine`, `--keep theirs` or
-`--keep both`. Do not choose for them unless they told you to. OTHER is never changed.
+With the Python package installed in the editor's environment, you can instead
+write to `s.path` inside `with strata.session(file, author="agent:codex") as s:`.
+A failed edit can still change the file. Inspect status and log before retrying.
 
-## Excel
+After the last write, run both checks.
 
-Use Strata around the normal workbook authoring tool, including exporters that
-rewrite the file. Compare values and formulas with `strata diff model.xlsx --json`.
-Review the cell addresses after sorting or moving rows. A cell merge clears
-cached formula results. Recalculate before using those values. For conflicting
-cells, `--keep both` keeps the destination active and writes both alternatives
-as text on a review sheet. If the conflict covers the entire workbook, explain
-that mine or theirs selects one complete workbook and ask which to keep.
+```bash
+strata verify "$file" --json
+strata status "$file" --json
+```
 
-## Rules
+Require `ok: true`, `tracked: true`, `history_missing_from_file: false` and
+`unrecorded_changes: false`. If tracking fails, preserve the work and tell the user.
 
-- Sending a file out: old versions (deleted slides, text and cells) travel inside it. Make
-  a clean copy and send that: `strata strip FILE -o FILE-to-send.pptx`. But to merge later,
-  the other person needs the tracked file itself.
-- Do not run `strip --in-place` or `prune` unless the user asks: both delete history for good.
-- Word, PowerPoint and Excel writes automatically use byte deltas when they save space.
-  To compact an existing history, keep the source extension and choose a fresh output path.
-  Use `strata compact report.docx -o compact.docx` for Word,
-  `strata compact deck.pptx -o compact.pptx` for PowerPoint or
-  `strata compact report.xlsx -o compact.xlsx` for Excel. Run `strata verify` on the
-  output. All versions remain recoverable with a format 2 reader.
+## Inspect, restore or merge
+
+- Read history with `strata log "$file" --json`. Use `strata diff "$file" v1 v2 --json`
+  for two revisions, omit both revisions for pending edits, or use
+  `strata show "$file" v1 --json` to inspect old text. Revisions include `HEAD`,
+  `HEAD~1` and commit IDs.
+- Check the latest author and pending edits before using `strata undo "$file" --author agent:codex`.
+  Undo targets the latest change, whoever made it. To restore a specific version,
+  use `strata restore "$file" v1 --author agent:codex`. Both record a new version.
+- For copies with shared history, run
+  `strata merge "$file" "$other" --author agent:codex --json`. Exit 3 leaves both
+  unchanged. Show the user each conflict's `where`, `mine` and `theirs` and get their
+  choice before retrying with `--keep mine`, `--keep theirs` or `--keep both`.
+  The choice applies to all conflicts. A whole-workbook conflict allows only mine or theirs.
+- Excel merges match addresses. Review row moves and sorts. Keeping both puts
+  alternatives on a review sheet and retains your active value. Cell merges clear
+  cached formula results. Recalculate and verify results before relying on them.
+
+## Share or compact
+
+Deleted slides, old text, values and formulas travel with tracked files. For
+external sharing, keep the working file private unless sharing history was requested.
+Use `strata strip "$file" -o "$copy"` with a fresh path and the original extension.
+Check `strata status "$copy" --json` for `tracked: false` and zero versions. Never
+commit the stripped copy. Collaborators need a tracked copy to merge.
+
+Byte compression is automatic. To repack older history, use
+`strata compact "$file" -o "$copy"` and verify the new copy. Only use
+`strip --in-place` or `prune` when the user explicitly requests discarding history.

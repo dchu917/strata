@@ -7,6 +7,7 @@ import os
 import subprocess
 import sys
 from datetime import datetime, timezone
+from pathlib import Path
 
 from . import cache, opc, semantic
 from .document import Document, Session, public
@@ -249,7 +250,8 @@ def cmd_run(args) -> int:
     if not command:
         raise StrataError("give the command to run after --")
     with Session(args.file, args.author, args.message, force=args.force) as s:
-        code = subprocess.call(command)
+        # Keep stdout parseable even when an editor prints progress.
+        code = subprocess.call(command, stdout=2 if args.json else None)
     data = {"exit_code": code,
             "captured_before": public(s.captured) if s.captured else None,
             "commit": public(s.commit) if s.commit else None}
@@ -259,6 +261,44 @@ def cmd_run(args) -> int:
     lines.append(_line(public(s.commit)) if s.commit else "the command changed nothing")
     _emit(args, data, "\n".join(lines))
     return code
+
+
+def cmd_skill(args) -> int:
+    """Read the bundled skill offline or install just its instructions."""
+    if args.project and not args.install:
+        raise StrataError("--project requires --install codex or --install claude")
+    source = Path(__file__).with_name("_skill") / "SKILL.md"
+    if not source.is_file():  # Source checkout or editable installation.
+        source = Path(__file__).resolve().parents[1] / "skill" / "strata" / "SKILL.md"
+    content = source.read_bytes()
+    if not args.install:
+        markdown = content.decode("utf-8")
+        _emit(args, {"skill": markdown}, markdown.rstrip())
+        return 0
+
+    root = Path.cwd() if args.project else Path.home()
+    folder = ".agents" if args.install == "codex" else ".claude"
+    directory = root / folder / "skills" / "strata"
+    if not args.project and args.install == "codex" and not os.path.lexists(directory):
+        # Avoid a second copy if a previous setup already linked the skill.
+        legacy = Path(os.environ.get("CODEX_HOME") or root / ".codex") / "skills" / "strata"
+        if os.path.lexists(legacy):
+            directory = legacy
+    target = directory / "SKILL.md"
+    try:
+        directory.mkdir(parents=True, exist_ok=False)
+    except FileExistsError:
+        if not target.is_file() or target.read_bytes() != content:
+            raise StrataError(f"{directory} already exists. Review it before installing. Nothing overwritten.")
+        installed = False
+    else:
+        with target.open("xb") as stream:
+            stream.write(content)
+        installed = True
+    label = "Installed" if installed else "Already installed"
+    _emit(args, {"agent": args.install, "path": str(target), "installed": installed},
+          f"{label}: {target}\nStart a new agent session to use Strata.")
+    return 0
 
 
 def cmd_watch(args) -> int:
@@ -281,6 +321,9 @@ def build_parser() -> argparse.ArgumentParser:
             sp.add_argument("--force", action="store_true", help="write even if the file looks open in another app")
         return sp
 
+    sp = add("skill", cmd_skill, "Print the agent instructions or install them for a local agent.", file=False)
+    sp.add_argument("--install", choices=["codex", "claude"], help="install the skill for this user")
+    sp.add_argument("--project", action="store_true", help="install in the current directory instead")
     add("status", cmd_status, "Is the file tracked, and does it hold unrecorded changes?")
     add("log", cmd_log, "List versions, newest first.", aliases=["history"])
     sp = add("commit", cmd_commit, "Record the file as it is now.", write=True, aliases=["save"])
@@ -330,7 +373,8 @@ QUICK = """strata: version history inside .pptx, .docx and .xlsx files
   strata commit FILE -m "..."   record the file now, with a message
   strata merge FILE OTHER       bring in the changes from another copy
 
-Agents: add --json to any command, and wrap edits with
+Agents: run strata skill for instructions or strata skill --install codex|claude.
+Add --json before -- for machine-readable output:
   strata run FILE --author agent:NAME -- <command that edits FILE>
 
 All commands: strata --help"""
@@ -349,7 +393,7 @@ def main(argv=None) -> int:
     args.command = command
     try:
         return args.fn(args)
-    except StrataError as e:
+    except (StrataError, OSError) as e:
         if getattr(args, "json", False):
             print(json.dumps({"error": str(e)}))
         else:

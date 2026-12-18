@@ -16,4 +16,10 @@ dev = ["pytest", "python-pptx", "python-docx", "openpyxl>=3.1,<4"]
 strata = "strata.cli:main"
 
 [tool.setuptools]
-packages = ["strata"]
+packages = ["strata", "strata._skill"]
+
+[tool.setuptools.package-dir]
+"strata._skill" = "skill/strata"
+
+[tool.setuptools.package-data]
+"strata._skill" = ["SKILL.md"]

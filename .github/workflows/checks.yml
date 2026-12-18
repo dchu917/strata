@@ -26,6 +26,14 @@ jobs:
           python-version: ${{ matrix.python }}
       - name: Install test dependencies
         run: python -m pip install '.[dev]'
+      - name: Install the packaged skill outside the checkout
+        run: |
+          cd "$(mktemp -d)"
+          strata skill --install codex --project
+          strata skill --install claude --project
+          for root in .agents .claude; do
+            cmp "$GITHUB_WORKSPACE/skill/strata/SKILL.md" "$root/skills/strata/SKILL.md"
+          done
       - name: Install the independent spreadsheet engine
         if: matrix.python == '3.14'
         run: |
