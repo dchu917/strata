@@ -15,7 +15,12 @@ merge edits from two copies. The same commands work on Word paragraphs and Excel
 **Copy and paste this into your agent.**
 
 ```text
-Read https://github.com/dchu917/strata and help me use it.
+Install Strata using https://github.com/dchu917/strata#for-agents
+and use it by default whenever you create or edit a local Word,
+PowerPoint or Excel file for me.
+
+Test it on a temporary deck. Record two versions, verify the history
+and show me the diff. Leave my existing documents untouched.
 ```
 
 <details>
@@ -177,9 +182,7 @@ state as a new version, so a restore can itself be undone.
 
 ## For agents
 
-If you're an agent following the [Quick start prompt](#quick-start), set up
-Strata using the steps below. Verify it on a temporary file by recording two
-versions and showing the diff. Leave the user's existing documents untouched.
+Use the [Quick start prompt](#quick-start) to have your agent set up Strata.
 For multiple agents, [give each one a branch](#multi-agent-editing).
 
 ### Install from the terminal
