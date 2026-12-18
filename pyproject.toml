@@ -1,0 +1,19 @@
+[build-system]
+requires = ["setuptools>=68"]
+build-backend = "setuptools.build_meta"
+
+[project]
+name = "strata-docs"
+version = "0.1.0"
+description = "Version history that lives inside .pptx and .docx files"
+requires-python = ">=3.9"
+dependencies = []
+
+[project.optional-dependencies]
+dev = ["pytest", "python-pptx", "python-docx"]
+
+[project.scripts]
+strata = "strata.cli:main"
+
+[tool.setuptools]
+packages = ["strata"]
